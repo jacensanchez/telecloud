@@ -16,6 +16,8 @@ const updateSettingsSchema = z.object({
   language: z.enum(['es', 'en']).optional(),
   maxConcurrentTransfers: z.number().int().min(1).max(8).optional(),
   autoDeduplicate: z.boolean().optional(),
+  compressPhotosOnUpload: z.boolean().optional(),
+  photoCompressionQuality: z.number().int().min(60).max(95).optional(),
   cacheMaxMb: z.number().int().min(64).max(10240).optional(),
 });
 

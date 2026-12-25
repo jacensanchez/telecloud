@@ -326,6 +326,8 @@ model UserSetting {
   language               String   @default("es")
   maxConcurrentTransfers Int      @default(3) @map("max_concurrent_transfers")
   autoDeduplicate        Boolean  @default(true) @map("auto_deduplicate")
+  compressPhotosOnUpload Boolean  @default(false) @map("compress_photos_on_upload")
+  photoCompressionQuality Int     @default(82) @map("photo_compression_quality")
   cacheMaxMb             Int      @default(512) @map("cache_max_mb")
   updatedAt              DateTime @updatedAt @map("updated_at")
 

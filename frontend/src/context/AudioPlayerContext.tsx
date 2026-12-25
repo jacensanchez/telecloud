@@ -99,6 +99,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       audio.src = nextSrc;
       audio.volume = muted ? 0 : volume;
       audio.playbackRate = playbackRate;
+      audio.load();
       audio.play().catch(() => {
         setIsPlaying(false);
       });

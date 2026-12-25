@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { uploadFileWithProgress } from '@/lib/api';
+import { apiRequest, uploadFileWithProgress } from '@/lib/api';
+import { useAuth } from './AuthContext';
 
 export type TransferStatus = 'queued' | 'uploading' | 'completed' | 'failed' | 'cancelled';
 
@@ -10,6 +11,7 @@ export interface TransferItem {
   fileName: string;
   folderId: string | null;
   relativePath?: string;
+  compressPhotos?: boolean;
   totalBytes: number;
   uploadedBytes: number;
   progress: number;
@@ -18,6 +20,7 @@ export interface TransferItem {
   status: TransferStatus;
   error?: string;
   deduplicated?: boolean;
+  compressed?: boolean;
   retryCount: number;
 }
 
@@ -27,7 +30,9 @@ interface TransferContextValue {
   setDrawerOpen: (open: boolean) => void;
   maxConcurrent: number;
   setMaxConcurrent: (n: number) => void;
-  enqueueFiles: (files: FileList | File[], folderId: string | null) => void;
+  compressPhotos: boolean;
+  setCompressPhotos: (enabled: boolean, remember?: boolean) => void;
+  enqueueFiles: (files: FileList | File[], folderId: string | null, overrideCompress?: boolean) => void;
   cancelTransfer: (id: string) => void;
   retryTransfer: (id: string) => void;
   clearCompleted: () => void;
@@ -37,9 +42,33 @@ const TransferContext = createContext<TransferContextValue | null>(null);
 
 export function TransferProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [items, setItems] = useState<TransferItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [maxConcurrent, setMaxConcurrent] = useState(3);
+  const [compressPhotos, setCompressPhotosState] = useState(false);
+
+  useEffect(() => {
+    if (user?.settings) {
+      setMaxConcurrent(user.settings.maxConcurrentTransfers || 3);
+      setCompressPhotosState(Boolean(user.settings.compressPhotosOnUpload));
+    }
+  }, [user?.settings?.compressPhotosOnUpload, user?.settings?.maxConcurrentTransfers]);
+
+  const setCompressPhotos = useCallback(
+    (enabled: boolean, remember = false) => {
+      setCompressPhotosState(enabled);
+      if (remember) {
+        apiRequest('/settings', {
+          method: 'PATCH',
+          body: JSON.stringify({ compressPhotosOnUpload: enabled }),
+        })
+          .then(() => queryClient.invalidateQueries({ queryKey: ['settings'] }))
+          .catch(() => undefined);
+      }
+    },
+    [queryClient]
+  );
 
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const runningIdsRef = useRef<Set<string>>(new Set());
@@ -58,30 +87,38 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       updateItem(item.id, { status: 'uploading', error: undefined, progress: 0 });
 
       try {
-        const res = await uploadFileWithProgress(item.file, item.folderId, item.relativePath, {
-          signal: controller.signal,
-          onProgress: (loaded, total) => {
-            const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000);
-            const speedBps = loaded / elapsedSec;
-            const remaining = Math.max(0, total - loaded);
-            const etaSeconds = speedBps > 0 ? remaining / speedBps : 0;
-            updateItem(item.id, {
-              uploadedBytes: loaded,
-              totalBytes: total || item.totalBytes,
-              progress: total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 50,
-              speedBps,
-              etaSeconds,
-            });
+        const res = await uploadFileWithProgress(
+          item.file,
+          item.folderId,
+          item.relativePath,
+          {
+            signal: controller.signal,
+            onProgress: (loaded, total) => {
+              const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000);
+              const speedBps = loaded / elapsedSec;
+              const remaining = Math.max(0, total - loaded);
+              const etaSeconds = speedBps > 0 ? remaining / speedBps : 0;
+              updateItem(item.id, {
+                uploadedBytes: loaded,
+                totalBytes: total || item.totalBytes,
+                progress: total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 50,
+                speedBps,
+                etaSeconds,
+              });
+            },
           },
-        });
+          { compressPhotos: item.compressPhotos }
+        );
 
         const dedup = Boolean(res.uploaded?.[0]?.deduplicated);
+        const compressed = Boolean(res.uploaded?.[0]?.compressed);
         updateItem(item.id, {
           status: 'completed',
           uploadedBytes: item.totalBytes,
           progress: 100,
           etaSeconds: 0,
           deduplicated: dedup,
+          compressed,
         });
 
         queryClient.invalidateQueries({ queryKey: ['files'] });
@@ -117,31 +154,37 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     }
   }, [items, maxConcurrent, runUpload]);
 
-  const enqueueFiles = useCallback((fileList: FileList | File[], folderId: string | null) => {
-    const arr = Array.from(fileList);
-    if (arr.length === 0) return;
+  const enqueueFiles = useCallback(
+    (fileList: FileList | File[], folderId: string | null, overrideCompress?: boolean) => {
+      const arr = Array.from(fileList);
+      if (arr.length === 0) return;
 
-    const newItems: TransferItem[] = arr.map((f) => {
-      const withRel = f as File & { webkitRelativePath?: string };
-      return {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-        file: f,
-        fileName: f.name,
-        folderId,
-        relativePath: withRel.webkitRelativePath || undefined,
-        totalBytes: f.size,
-        uploadedBytes: 0,
-        progress: 0,
-        speedBps: 0,
-        etaSeconds: 0,
-        status: 'queued',
-        retryCount: 0,
-      };
-    });
+      const useCompress = overrideCompress !== undefined ? overrideCompress : compressPhotos;
 
-    setItems((prev) => [...newItems, ...prev]);
-    setDrawerOpen(true);
-  }, []);
+      const newItems: TransferItem[] = arr.map((f) => {
+        const withRel = f as File & { webkitRelativePath?: string };
+        return {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          file: f,
+          fileName: f.name,
+          folderId,
+          relativePath: withRel.webkitRelativePath || undefined,
+          compressPhotos: useCompress,
+          totalBytes: f.size,
+          uploadedBytes: 0,
+          progress: 0,
+          speedBps: 0,
+          etaSeconds: 0,
+          status: 'queued',
+          retryCount: 0,
+        };
+      });
+
+      setItems((prev) => [...newItems, ...prev]);
+      setDrawerOpen(true);
+    },
+    [compressPhotos]
+  );
 
   const cancelTransfer = useCallback(
     (id: string) => {
@@ -184,6 +227,8 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         setDrawerOpen,
         maxConcurrent,
         setMaxConcurrent,
+        compressPhotos,
+        setCompressPhotos,
         enqueueFiles,
         cancelTransfer,
         retryTransfer,

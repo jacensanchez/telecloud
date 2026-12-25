@@ -24,7 +24,7 @@ import { Badge, Button, Card, ConfirmDialog, Input } from '@/components/ui/primi
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const { theme, setTheme } = useAuth();
-  const { maxConcurrent, setMaxConcurrent } = useTransfers();
+  const { maxConcurrent, setMaxConcurrent, setCompressPhotos } = useTransfers();
 
   // Telegram linking wizard state
   const [authStep, setAuthStep] = useState<'phone' | 'code' | '2fa'>('phone');
@@ -184,6 +184,9 @@ export function SettingsPage() {
   const handleUpdateSettings = async (patch: Partial<UserSettings>) => {
     if (patch.theme) setTheme(patch.theme);
     if (patch.maxConcurrentTransfers) setMaxConcurrent(patch.maxConcurrentTransfers);
+    if (patch.compressPhotosOnUpload !== undefined) {
+      setCompressPhotos(patch.compressPhotosOnUpload, false);
+    }
     await apiRequest('/settings', {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -528,6 +531,44 @@ export function SettingsPage() {
               className="h-4 w-4 accent-primary"
             />
           </label>
+
+          <div className="space-y-2.5 rounded-xl border border-border p-3 text-xs">
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <div>
+                <p className="font-medium text-foreground">Comprimir fotografías antes de subir</p>
+                <p className="text-muted-foreground">
+                  Preferencia recordada por defecto (también puedes cambiarla manualmente en el botón Subir)
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={settingsData?.settings.compressPhotosOnUpload ?? false}
+                onChange={(e) => handleUpdateSettings({ compressPhotosOnUpload: e.target.checked })}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+            {(settingsData?.settings.compressPhotosOnUpload ?? false) && (
+              <div className="border-t border-border/70 pt-2">
+                <div className="mb-1 flex justify-between">
+                  <span className="text-muted-foreground">Calidad de compresión</span>
+                  <span className="font-semibold text-foreground">
+                    {settingsData?.settings.photoCompressionQuality ?? 82}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={60}
+                  max={95}
+                  step={1}
+                  value={settingsData?.settings.photoCompressionQuality ?? 82}
+                  onChange={(e) =>
+                    handleUpdateSettings({ photoCompressionQuality: Number(e.target.value) })
+                  }
+                  className="w-full accent-primary"
+                />
+              </div>
+            )}
+          </div>
         </Card>
 
         {/* Cache & Backups */}

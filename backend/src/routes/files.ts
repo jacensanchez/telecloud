@@ -265,6 +265,10 @@ router.post(
         relativePaths = [String(req.body.relativePath)];
       }
 
+      const compressRaw = req.body.compressPhotos as string | undefined;
+      const compressPhotos =
+        compressRaw === 'true' ? true : compressRaw === 'false' ? false : undefined;
+
       const results = [];
       for (let i = 0; i < uploadedFiles.length; i++) {
         const mf = uploadedFiles[i];
@@ -278,6 +282,7 @@ router.post(
           sizeBytes: mf.size,
           folderId,
           relativePath: relativePaths[i],
+          compressPhotos,
           ipAddress: req.ip,
         });
         results.push(outcome);
@@ -697,15 +702,18 @@ router.get('/:id/stream', async (req: Request, res: Response, next: NextFunction
       return;
     }
 
-    const { stream } = await provider.createReadStream({
+    const { stream, totalSize: providerTotalSize } = await provider.createReadStream({
       userId,
       externalChannelId: file.storageObject.externalChannelId,
       channelAccessHash: file.storageObject.storageChannel?.accessHash || null,
       externalMessageId: file.storageObject.externalMessageId,
     });
 
+    const finalSize = providerTotalSize || totalSize;
     res.status(200);
-    res.setHeader('Content-Length', String(totalSize));
+    if (finalSize > 0) {
+      res.setHeader('Content-Length', String(finalSize));
+    }
     stream.on('error', (err) => {
       if (!res.headersSent) next(err);
       else res.end();
@@ -788,21 +796,55 @@ router.get('/:id/thumbnail', async (req: Request, res: Response, next: NextFunct
     const userId = req.user!.userId;
     const file = await prisma.file.findFirst({
       where: { id: req.params.id, userId },
-      select: { thumbnailPath: true },
+      include: {
+        storageObject: { include: { storageChannel: true } },
+      },
     });
 
-    if (!file || !file.thumbnailPath) {
-      throw new AppError('Miniatura no disponible.', 404, 'THUMBNAIL_NOT_FOUND');
+    if (!file) {
+      throw new AppError('Archivo no encontrado.', 404, 'FILE_NOT_FOUND');
     }
 
-    const fullPath = path.join(env.thumbnailDir, path.basename(file.thumbnailPath));
-    if (!fs.existsSync(fullPath)) {
-      throw new AppError('Archivo de miniatura no encontrado en caché.', 404, 'THUMBNAIL_MISSING');
+    if (file.thumbnailPath) {
+      const fullPath = path.join(env.thumbnailDir, path.basename(file.thumbnailPath));
+      if (fs.existsSync(fullPath)) {
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        fs.createReadStream(fullPath).pipe(res);
+        return;
+      }
     }
 
-    res.setHeader('Content-Type', 'image/webp');
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    fs.createReadStream(fullPath).pipe(res);
+    // Auto-regenerate cached WebP thumbnail on the fly for photos (recovers cleanly after Render ephemeral disk restarts)
+    if (file.category === 'photo' && Number(file.sizeBytes) <= 25 * 1024 * 1024) {
+      const provider = storageManager.getProviderByType(file.storageObject.providerType);
+      const { stream } = await provider.createReadStream({
+        userId,
+        externalChannelId: file.storageObject.externalChannelId,
+        channelAccessHash: file.storageObject.storageChannel?.accessHash || null,
+        externalMessageId: file.storageObject.externalMessageId,
+      });
+
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      const rawBuffer = Buffer.concat(chunks);
+      if (rawBuffer.length > 0) {
+        const thumbFileName = await saveThumbnailFromBuffer(rawBuffer);
+        await prisma.file.update({
+          where: { id: file.id },
+          data: { thumbnailPath: thumbFileName },
+        });
+        const fullPath = path.join(env.thumbnailDir, thumbFileName);
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        fs.createReadStream(fullPath).pipe(res);
+        return;
+      }
+    }
+
+    throw new AppError('Miniatura no disponible.', 404, 'THUMBNAIL_NOT_FOUND');
   } catch (err) {
     next(err);
   }

@@ -169,6 +169,54 @@ export async function saveThumbnailFromBuffer(buffer: Buffer): Promise<string> {
   return thumbFileName;
 }
 
+/**
+ * Optimizes/compresses a raster photo on disk while keeping EXIF metadata.
+ * Only replaces the upload file if the compressed output is genuinely smaller.
+ */
+export async function compressPhotoOnDisk(
+  inputPath: string,
+  mimeType: string,
+  quality = 82
+): Promise<{ outputPath: string; sizeBytes: number; compressed: boolean }> {
+  const compressible = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  const origStat = fs.statSync(inputPath);
+  if (!compressible.has(mimeType.toLowerCase())) {
+    return { outputPath: inputPath, sizeBytes: origStat.size, compressed: false };
+  }
+
+  const clampedQuality = Math.min(95, Math.max(60, Math.round(quality)));
+  const outPath = path.join(env.tempDir, `compressed_${uuidv4()}${path.extname(inputPath) || '.jpg'}`);
+
+  try {
+    let pipeline = sharp(inputPath, { failOnError: false })
+      .rotate()
+      .withMetadata()
+      .resize({ width: 2560, height: 2560, fit: 'inside', withoutEnlargement: true });
+
+    const mime = mimeType.toLowerCase();
+    if (mime === 'image/png') {
+      pipeline = pipeline.png({ compressionLevel: 9, quality: clampedQuality, palette: true });
+    } else if (mime === 'image/webp') {
+      pipeline = pipeline.webp({ quality: clampedQuality });
+    } else {
+      pipeline = pipeline.jpeg({ quality: clampedQuality, mozjpeg: true });
+    }
+
+    await pipeline.toFile(outPath);
+    const newStat = fs.statSync(outPath);
+
+    if (newStat.size > 0 && newStat.size < origStat.size) {
+      return { outputPath: outPath, sizeBytes: newStat.size, compressed: true };
+    }
+
+    fs.unlinkSync(outPath);
+    return { outputPath: inputPath, sizeBytes: origStat.size, compressed: false };
+  } catch {
+    if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
+    return { outputPath: inputPath, sizeBytes: origStat.size, compressed: false };
+  }
+}
+
 export function getCacheStats(): { thumbnailFiles: number; thumbnailBytes: number; tempBytes: number } {
   const measureDir = (dir: string) => {
     if (!fs.existsSync(dir)) return { count: 0, bytes: 0 };

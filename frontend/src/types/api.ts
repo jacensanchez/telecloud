@@ -15,6 +15,8 @@ export interface UserSettings {
   language: 'es' | 'en';
   maxConcurrentTransfers: number;
   autoDeduplicate: boolean;
+  compressPhotosOnUpload?: boolean;
+  photoCompressionQuality?: number;
   cacheMaxMb: number;
 }
 

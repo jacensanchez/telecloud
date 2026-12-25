@@ -123,14 +123,18 @@ export function uploadFileWithProgress(
   file: File,
   folderId: string | null,
   relativePath: string | undefined,
-  callbacks: UploadProgressCallbacks
-): Promise<{ uploaded: Array<{ file: unknown; deduplicated: boolean }> }> {
+  callbacks: UploadProgressCallbacks,
+  options?: { compressPhotos?: boolean }
+): Promise<{ uploaded: Array<{ file: unknown; deduplicated: boolean; compressed?: boolean }> }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const formData = new FormData();
     formData.append('files', file);
     if (folderId) formData.append('folderId', folderId);
     if (relativePath) formData.append('relativePaths', JSON.stringify([relativePath]));
+    if (options?.compressPhotos !== undefined) {
+      formData.append('compressPhotos', String(options.compressPhotos));
+    }
 
     xhr.open('POST', `${API_BASE}/files/upload`, true);
     xhr.withCredentials = true;

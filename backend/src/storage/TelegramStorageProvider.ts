@@ -1,4 +1,5 @@
 import { Readable } from 'stream';
+import bigInt from 'big-integer';
 import { TelegramClient, Api } from 'teleproto';
 import { StringSession } from 'teleproto/sessions';
 import { computeCheck } from 'teleproto/Password';
@@ -362,8 +363,8 @@ export class TelegramStorageProvider implements StorageProvider {
       return new Api.InputPeerSelf();
     }
     return new Api.InputPeerChannel({
-      channelId: BigInt(externalChannelId) as unknown as never,
-      accessHash: BigInt(accessHash || '0') as unknown as never,
+      channelId: bigInt(externalChannelId),
+      accessHash: bigInt(accessHash || '0'),
     });
   }
 
@@ -443,11 +444,14 @@ export class TelegramStorageProvider implements StorageProvider {
     // MTProto iterDownload requires offset aligned to 4096 bytes
     const alignedOffset = Math.floor(start / 4096) * 4096;
     const initialSkip = start - alignedOffset;
-    const desiredBytes = end !== undefined ? end - start + 1 : undefined;
+    const desiredBytes = end !== undefined ? Math.max(0, end - start + 1) : undefined;
+    const abortController = new AbortController();
 
     const iterator = client.iterDownload(message, {
       offset: alignedOffset,
+      limit: desiredBytes !== undefined ? desiredBytes + initialSkip : undefined,
       requestSize,
+      signal: abortController.signal,
     });
 
     let skipped = 0;
@@ -477,6 +481,7 @@ export class TelegramStorageProvider implements StorageProvider {
           if (desiredBytes !== undefined) {
             const remaining = desiredBytes - emitted;
             if (remaining <= 0) {
+              abortController.abort();
               this.push(null);
               return;
             }
@@ -489,12 +494,21 @@ export class TelegramStorageProvider implements StorageProvider {
           this.push(chunk);
 
           if (desiredBytes !== undefined && emitted >= desiredBytes) {
+            abortController.abort();
             this.push(null);
           }
         } catch (err) {
+          if (abortController.signal.aborted) {
+            this.push(null);
+            return;
+          }
           logger.error('Error streaming chunk from Telegram', { message: (err as Error).message });
           this.destroy(err as Error);
         }
+      },
+      destroy(err, cb) {
+        abortController.abort();
+        cb(err);
       },
     });
 

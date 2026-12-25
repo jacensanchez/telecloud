@@ -44,11 +44,13 @@ import { AudioPlayerBar } from '@/components/media/AudioPlayerBar';
 
 export function AppLayout() {
   const { user, resolvedTheme, setTheme, logout } = useAuth();
-  const { enqueueFiles } = useTransfers();
+  const { enqueueFiles, compressPhotos, setCompressPhotos } = useTransfers();
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
+
+  const [rememberCompression, setRememberCompression] = useState(true);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -446,7 +448,7 @@ export function AppLayout() {
               </Button>
               {uploadMenuOpen && (
                 <div
-                  className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl"
+                  className="absolute right-0 mt-2 w-64 rounded-xl border border-border bg-card p-2 shadow-xl"
                   onMouseLeave={() => setUploadMenuOpen(false)}
                 >
                   <button
@@ -493,6 +495,36 @@ export function AppLayout() {
                     <Images className="h-4 w-4 text-indigo-500" />
                     <span>Nuevo álbum</span>
                   </button>
+
+                  {/* Quick Photo Compression Toggle */}
+                  <div className="mt-1.5 space-y-1.5 border-t border-border pt-2 px-2 pb-1 text-xs">
+                    <label className="flex cursor-pointer items-center justify-between gap-2">
+                      <div>
+                        <p className="font-medium text-foreground">Comprimir fotos</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {compressPhotos ? 'Optimizar antes de subir' : 'Calidad original sin comprimir'}
+                        </p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={compressPhotos}
+                        onChange={(e) => setCompressPhotos(e.target.checked, rememberCompression)}
+                        className="h-4 w-4 accent-primary"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={rememberCompression}
+                        onChange={(e) => {
+                          setRememberCompression(e.target.checked);
+                          if (e.target.checked) setCompressPhotos(compressPhotos, true);
+                        }}
+                        className="h-3.5 w-3.5 accent-primary"
+                      />
+                      <span>Recordar esta preferencia</span>
+                    </label>
+                  </div>
                 </div>
               )}
             </div>

@@ -14,7 +14,7 @@ import {
   sanitizeFolderName,
 } from '../utils/fileUtils';
 import { safeUnlink } from '../middleware/upload';
-import { processImageMetadataAndThumbnail } from './mediaService';
+import { compressPhotoOnDisk, processImageMetadataAndThumbnail } from './mediaService';
 import { logActivity } from './activityService';
 
 export interface SerializedFile {
@@ -187,8 +187,9 @@ export async function uploadSingleFile(params: {
   sizeBytes: number;
   folderId: string | null;
   relativePath?: string;
+  compressPhotos?: boolean;
   ipAddress?: string;
-}): Promise<{ file: SerializedFile; deduplicated: boolean; providerType: string }> {
+}): Promise<{ file: SerializedFile; deduplicated: boolean; compressed: boolean; providerType: string }> {
   const safeName = sanitizeFilename(params.originalName);
   const ext = extractExtension(safeName);
   const mimeType = normalizeMimeType(params.mimeType, ext);
@@ -217,6 +218,8 @@ export async function uploadSingleFile(params: {
     },
   });
 
+  let compressedTempPath: string | null = null;
+
   try {
     const targetFolderId = await resolveOrCreateFolderPath(
       params.userId,
@@ -233,14 +236,36 @@ export async function uploadSingleFile(params: {
       }
     }
 
-    const sha256Hash = await computeFileSha256(params.tempFilePath);
-
-    // Process image thumbnail & EXIF before unlinking temp file
-    const mediaMeta = await processImageMetadataAndThumbnail(params.tempFilePath, mimeType);
-
-    // Check user deduplication setting & existing active storage object
     const settings = await prisma.userSetting.findUnique({ where: { userId: params.userId } });
     const autoDeduplicate = settings ? settings.autoDeduplicate : true;
+    const shouldCompressPhoto =
+      category === 'photo' &&
+      (params.compressPhotos !== undefined
+        ? params.compressPhotos
+        : Boolean(settings?.compressPhotosOnUpload));
+
+    // Extract original EXIF & thumbnail before optional compression
+    const mediaMeta = await processImageMetadataAndThumbnail(params.tempFilePath, mimeType);
+
+    let effectiveFilePath = params.tempFilePath;
+    let effectiveSizeBytes = params.sizeBytes;
+    let compressed = false;
+
+    if (shouldCompressPhoto) {
+      const comp = await compressPhotoOnDisk(
+        params.tempFilePath,
+        mimeType,
+        settings?.photoCompressionQuality ?? 82
+      );
+      effectiveFilePath = comp.outputPath;
+      effectiveSizeBytes = comp.sizeBytes;
+      compressed = comp.compressed;
+      if (comp.outputPath !== params.tempFilePath) {
+        compressedTempPath = comp.outputPath;
+      }
+    }
+
+    const sha256Hash = await computeFileSha256(effectiveFilePath);
 
     let storageObject: StorageObject | null = null;
     let deduplicated = false;
@@ -277,12 +302,12 @@ export async function uploadSingleFile(params: {
         userId: params.userId,
         channelExternalId: storageCtx.externalChannelId,
         channelAccessHash: storageCtx.accessHash,
-        filePath: params.tempFilePath,
+        filePath: effectiveFilePath,
         fileName: safeName,
         mimeType,
-        sizeBytes: params.sizeBytes,
+        sizeBytes: effectiveSizeBytes,
         sha256Hash,
-        forceDocument: true, // Always preserve original quality without Telegram compression
+        forceDocument: true, // Always preserve exact uploaded bytes (original or user-compressed)
       });
 
       storageObject = await prisma.storageObject.create({
@@ -294,7 +319,7 @@ export async function uploadSingleFile(params: {
           externalMessageId: uploaded.externalMessageId,
           externalFileId: uploaded.externalFileId || null,
           sha256Hash,
-          sizeBytes: BigInt(params.sizeBytes),
+          sizeBytes: BigInt(effectiveSizeBytes),
           mimeType,
           refCount: 1,
           syncStatus: 'synced',
@@ -312,7 +337,7 @@ export async function uploadSingleFile(params: {
         extension: ext,
         mimeType,
         category,
-        sizeBytes: BigInt(params.sizeBytes),
+        sizeBytes: BigInt(effectiveSizeBytes),
         sha256Hash,
         mediaWidth: mediaMeta.mediaWidth,
         mediaHeight: mediaMeta.mediaHeight,
@@ -335,7 +360,7 @@ export async function uploadSingleFile(params: {
       where: { id: uploadTask.id },
       data: {
         status: 'completed',
-        uploadedBytes: BigInt(params.sizeBytes),
+        uploadedBytes: BigInt(effectiveSizeBytes),
         resultingFileId: createdFile.id,
       },
     });
@@ -348,7 +373,8 @@ export async function uploadSingleFile(params: {
       ipAddress: params.ipAddress,
       metadata: {
         name: safeName,
-        sizeBytes: params.sizeBytes,
+        sizeBytes: effectiveSizeBytes,
+        compressed,
         deduplicated,
         providerType: storageObject.providerType,
       },
@@ -357,6 +383,7 @@ export async function uploadSingleFile(params: {
     return {
       file: serializeFile(createdFile),
       deduplicated,
+      compressed,
       providerType: storageObject.providerType,
     };
   } catch (err) {
@@ -370,6 +397,9 @@ export async function uploadSingleFile(params: {
     throw err;
   } finally {
     await safeUnlink(params.tempFilePath);
+    if (compressedTempPath) {
+      await safeUnlink(compressedTempPath);
+    }
   }
 }
 

@@ -137,11 +137,18 @@ export function SmartThumbnail({
   const [localThumbUrl, setLocalThumbUrl] = useState<string | null>(
     () => generatedCache.get(file.id) || null
   );
-  const [imgFailed, setImgFailed] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [streamFailed, setStreamFailed] = useState(false);
 
   const isVideo = file.category === 'video';
+  const isPhoto = file.category === 'photo';
   const isPdf = file.extension.toLowerCase() === 'pdf' || file.mimeType === 'application/pdf';
   const needsClientThumb = !file.hasThumbnail && !localThumbUrl && (isVideo || isPdf);
+
+  useEffect(() => {
+    setThumbFailed(false);
+    setStreamFailed(false);
+  }, [file.id]);
 
   useEffect(() => {
     if (!needsClientThumb || !containerRef.current) return;
@@ -175,11 +182,10 @@ export function SmartThumbnail({
     };
   }, [file.id, isVideo, needsClientThumb]);
 
-  const isPhoto = file.category === 'photo';
-  const thumbSrc =
-    file.hasThumbnail && !imgFailed
-      ? getFileThumbnailUrl(file.id)
-      : localThumbUrl || (isPhoto && !imgFailed ? getFileStreamUrl(file.id) : null);
+  const usingThumbEndpoint = (file.hasThumbnail || isPhoto) && !thumbFailed;
+  const thumbSrc = usingThumbEndpoint
+    ? getFileThumbnailUrl(file.id)
+    : localThumbUrl || (isPhoto && !streamFailed ? getFileStreamUrl(file.id) : null);
 
   return (
     <div ref={containerRef} className="relative flex h-full w-full items-center justify-center overflow-hidden">
@@ -189,7 +195,10 @@ export function SmartThumbnail({
             src={thumbSrc}
             alt={file.customName}
             loading="lazy"
-            onError={() => setImgFailed(true)}
+            onError={() => {
+              if (usingThumbEndpoint) setThumbFailed(true);
+              else setStreamFailed(true);
+            }}
             className={className}
           />
           {isVideo && (

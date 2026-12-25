@@ -346,15 +346,18 @@ router.get('/:token/stream', async (req: Request, res: Response, next: NextFunct
       return;
     }
 
-    const { stream } = await provider.createReadStream({
+    const { stream, totalSize: providerTotalSize } = await provider.createReadStream({
       userId: link.userId,
       externalChannelId: file.storageObject.externalChannelId,
       channelAccessHash: file.storageObject.storageChannel?.accessHash || null,
       externalMessageId: file.storageObject.externalMessageId,
     });
 
+    const finalSize = providerTotalSize || totalSize;
     res.status(200);
-    res.setHeader('Content-Length', String(totalSize));
+    if (finalSize > 0) {
+      res.setHeader('Content-Length', String(finalSize));
+    }
     stream.on('error', (err) => (!res.headersSent ? next(err) : res.end()));
     stream.pipe(res);
   } catch (err) {

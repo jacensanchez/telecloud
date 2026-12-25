@@ -136,6 +136,8 @@ export function TransferDrawer() {
                     <span className="text-emerald-600 dark:text-emerald-400">
                       {item.deduplicated
                         ? 'Completado (duplicado SHA-256 reutilizado)'
+                        : item.compressed
+                        ? `Completado (foto comprimida) · ${formatBytes(item.totalBytes)}`
                         : `Completado · ${formatBytes(item.totalBytes)}`}
                     </span>
                   )}
