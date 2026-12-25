@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -27,19 +29,33 @@ export function createApp() {
     })
   );
 
-  app.use(
-    cors({
+  app.use((req, res, next) => {
+    const allowed = [
+      env.frontendUrl,
+      process.env.RENDER_EXTERNAL_URL,
+      'http://localhost:5173',
+      'http://localhost:8080',
+      'http://127.0.0.1:5173',
+    ].filter(Boolean) as string[];
+
+    return cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        const allowed = [env.frontendUrl, 'http://localhost:5173', 'http://localhost:8080', 'http://127.0.0.1:5173'];
-        if (allowed.includes(origin) || !env.isProd) {
+        const sameOriginHttps = req.headers.host ? `https://${req.headers.host}` : '';
+        const sameOriginHttp = req.headers.host ? `http://${req.headers.host}` : '';
+        if (
+          !env.isProd ||
+          allowed.includes(origin) ||
+          origin === sameOriginHttps ||
+          origin === sameOriginHttp
+        ) {
           return callback(null, true);
         }
         return callback(new Error('Origen CORS no permitido'));
       },
       credentials: true,
-    })
-  );
+    })(req, res, next);
+  });
 
   app.use(globalRateLimiter);
   app.use(cookieParser());
@@ -71,7 +87,7 @@ export function createApp() {
   app.use('/api/tags', tagRoutes);
   app.use('/api', systemRoutes);
 
-  app.use((_req, res) => {
+  app.use('/api/*', (_req, res) => {
     res.status(404).json({
       error: {
         code: 'NOT_FOUND',
@@ -79,6 +95,27 @@ export function createApp() {
       },
     });
   });
+
+  // Unified production deployment (e.g. Render): serve compiled frontend SPA from same origin
+  const frontendDistDir = process.env.FRONTEND_DIST_DIR
+    ? path.resolve(process.env.FRONTEND_DIST_DIR)
+    : path.resolve(process.cwd(), 'public');
+
+  if (process.env.SERVE_FRONTEND === 'true' && fs.existsSync(path.join(frontendDistDir, 'index.html'))) {
+    app.use(express.static(frontendDistDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(frontendDistDir, 'index.html'));
+    });
+  } else {
+    app.use((_req, res) => {
+      res.status(404).json({
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Ruta de API no encontrada.',
+        },
+      });
+    });
+  }
 
   app.use(errorHandler);
 
