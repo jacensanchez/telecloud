@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tc-grad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0ea5e9" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#tc-grad)" />
+  <path d="M21 44h24a9 9 0 0 0 1.4-17.88A13 13 0 0 0 21.6 22.8 10 10 0 0 0 21 44Z" fill="white" fill-opacity="0.95"/>
+  <path d="M25.5 34.5 39 27.5 34.5 39l-3-3.5-6-1Z" fill="#0284c7"/>
+</svg>

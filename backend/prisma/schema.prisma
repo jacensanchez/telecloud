@@ -1,0 +1,329 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  email        String   @unique @db.VarChar(255)
+  name         String   @db.VarChar(150)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  role         String   @default("user") @db.VarChar(32)
+  avatarUrl    String?  @map("avatar_url") @db.VarChar(512)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  sessions         UserSession[]
+  telegramAccounts TelegramAccount[]
+  storageChannels  StorageChannel[]
+  folders          Folder[]
+  storageObjects   StorageObject[]
+  files            File[]
+  albums           Album[]
+  tags             Tag[]
+  favorites        Favorite[]
+  uploadTasks      UploadTask[]
+  syncJobs         SyncJob[]
+  activityLogs     ActivityLog[]
+  settings         UserSetting?
+
+  @@map("users")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  userId           String    @map("user_id") @db.VarChar(36)
+  refreshTokenHash String    @unique @map("refresh_token_hash") @db.VarChar(128)
+  userAgent        String?   @map("user_agent") @db.VarChar(512)
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+model TelegramAccount {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  userId           String    @unique @map("user_id") @db.VarChar(36)
+  phoneNumber      String    @map("phone_number") @db.VarChar(32)
+  telegramUserId   String?   @map("telegram_user_id") @db.VarChar(64)
+  username         String?   @db.VarChar(128)
+  firstName        String?   @map("first_name") @db.VarChar(128)
+  lastName         String?   @map("last_name") @db.VarChar(128)
+  isPremium        Boolean   @default(false) @map("is_premium")
+  encryptedSession String    @map("encrypted_session") @db.Text
+  status           String    @default("connected") @db.VarChar(32)
+  lastConnectedAt  DateTime? @map("last_connected_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storageChannels StorageChannel[]
+
+  @@map("telegram_accounts")
+}
+
+model StorageChannel {
+  id                String    @id @default(uuid()) @db.VarChar(36)
+  userId            String    @map("user_id") @db.VarChar(36)
+  telegramAccountId String?   @map("telegram_account_id") @db.VarChar(36)
+  providerType      String    @default("telegram") @map("provider_type") @db.VarChar(32)
+  externalChannelId String    @map("external_channel_id") @db.VarChar(128)
+  accessHash        String?   @map("access_hash") @db.VarChar(128)
+  title             String    @db.VarChar(255)
+  isDefault         Boolean   @default(false) @map("is_default")
+  lastSyncedAt      DateTime? @map("last_synced_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  telegramAccount TelegramAccount? @relation(fields: [telegramAccountId], references: [id], onDelete: SetNull)
+  storageObjects  StorageObject[]
+  syncJobs        SyncJob[]
+
+  @@unique([userId, providerType, externalChannelId])
+  @@index([userId])
+  @@map("storage_channels")
+}
+
+model Folder {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  userId    String    @map("user_id") @db.VarChar(36)
+  parentId  String?   @map("parent_id") @db.VarChar(36)
+  name      String    @db.VarChar(255)
+  color     String?   @db.VarChar(32)
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Folder[] @relation("FolderTree")
+  files    File[]
+
+  @@index([userId, parentId, deletedAt])
+  @@map("folders")
+}
+
+model StorageObject {
+  id                String   @id @default(uuid()) @db.VarChar(36)
+  userId            String   @map("user_id") @db.VarChar(36)
+  storageChannelId  String?  @map("storage_channel_id") @db.VarChar(36)
+  providerType      String   @default("mock") @map("provider_type") @db.VarChar(32)
+  externalChannelId String   @map("external_channel_id") @db.VarChar(128)
+  externalMessageId String   @map("external_message_id") @db.VarChar(128)
+  externalFileId    String?  @map("external_file_id") @db.VarChar(255)
+  sha256Hash        String   @map("sha256_hash") @db.VarChar(64)
+  sizeBytes         BigInt   @map("size_bytes")
+  mimeType          String   @map("mime_type") @db.VarChar(191)
+  refCount          Int      @default(1) @map("ref_count")
+  isEncrypted       Boolean  @default(false) @map("is_encrypted")
+  encryptionAlgo    String?  @map("encryption_algo") @db.VarChar(64)
+  syncStatus        String   @default("synced") @map("sync_status") @db.VarChar(32)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storageChannel StorageChannel? @relation(fields: [storageChannelId], references: [id], onDelete: SetNull)
+  files          File[]
+
+  @@index([userId, sha256Hash])
+  @@index([storageChannelId, externalMessageId])
+  @@map("storage_objects")
+}
+
+model File {
+  id              String    @id @default(uuid()) @db.VarChar(36)
+  userId          String    @map("user_id") @db.VarChar(36)
+  folderId        String?   @map("folder_id") @db.VarChar(36)
+  storageObjectId String    @map("storage_object_id") @db.VarChar(36)
+  originalName    String    @map("original_name") @db.VarChar(255)
+  customName      String    @map("custom_name") @db.VarChar(255)
+  extension       String    @default("") @db.VarChar(32)
+  mimeType        String    @map("mime_type") @db.VarChar(191)
+  category        String    @default("other") @db.VarChar(32)
+  sizeBytes       BigInt    @map("size_bytes")
+  sha256Hash      String    @map("sha256_hash") @db.VarChar(64)
+  mediaWidth      Int?      @map("media_width")
+  mediaHeight     Int?      @map("media_height")
+  mediaDuration   Float?    @map("media_duration")
+  capturedAt      DateTime? @map("captured_at")
+  exifJson        String?   @map("exif_json") @db.Text
+  locationName    String?   @map("location_name") @db.VarChar(255)
+  latitude        Float?
+  longitude       Float?
+  thumbnailPath   String?   @map("thumbnail_path") @db.VarChar(512)
+  syncStatus      String    @default("synced") @map("sync_status") @db.VarChar(32)
+  deletedAt       DateTime? @map("deleted_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder        Folder?       @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  storageObject StorageObject @relation(fields: [storageObjectId], references: [id], onDelete: Restrict)
+  albumFiles    AlbumFile[]
+  fileTags      FileTag[]
+  favorites     Favorite[]
+
+  @@index([userId, folderId, deletedAt])
+  @@index([userId, category, deletedAt])
+  @@index([userId, sha256Hash])
+  @@index([userId, capturedAt])
+  @@map("files")
+}
+
+model Album {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  userId      String   @map("user_id") @db.VarChar(36)
+  name        String   @db.VarChar(180)
+  description String?  @db.Text
+  coverFileId String?  @map("cover_file_id") @db.VarChar(36)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  albumFiles AlbumFile[]
+
+  @@index([userId])
+  @@map("albums")
+}
+
+model AlbumFile {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  albumId   String   @map("album_id") @db.VarChar(36)
+  fileId    String   @map("file_id") @db.VarChar(36)
+  sortOrder Int      @default(0) @map("sort_order")
+  addedAt   DateTime @default(now()) @map("added_at")
+
+  album Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  file  File  @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([albumId, fileId])
+  @@index([fileId])
+  @@map("album_files")
+}
+
+model Tag {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  userId    String   @map("user_id") @db.VarChar(36)
+  name      String   @db.VarChar(64)
+  color     String   @default("#0284c7") @db.VarChar(32)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileTags FileTag[]
+
+  @@unique([userId, name])
+  @@map("tags")
+}
+
+model FileTag {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  fileId    String   @map("file_id") @db.VarChar(36)
+  tagId     String   @map("tag_id") @db.VarChar(36)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, tagId])
+  @@index([tagId])
+  @@map("file_tags")
+}
+
+model Favorite {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  userId    String   @map("user_id") @db.VarChar(36)
+  fileId    String   @map("file_id") @db.VarChar(36)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fileId])
+  @@index([fileId])
+  @@map("favorites")
+}
+
+model UploadTask {
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  userId          String   @map("user_id") @db.VarChar(36)
+  fileName        String   @map("file_name") @db.VarChar(255)
+  mimeType        String   @map("mime_type") @db.VarChar(191)
+  totalBytes      BigInt   @map("total_bytes")
+  uploadedBytes   BigInt   @default(0) @map("uploaded_bytes")
+  status          String   @default("queued") @db.VarChar(32)
+  errorMessage    String?  @map("error_message") @db.Text
+  retryCount      Int      @default(0) @map("retry_count")
+  folderId        String?  @map("folder_id") @db.VarChar(36)
+  resultingFileId String?  @map("resulting_file_id") @db.VarChar(36)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("upload_tasks")
+}
+
+model SyncJob {
+  id                 String    @id @default(uuid()) @db.VarChar(36)
+  userId             String    @map("user_id") @db.VarChar(36)
+  storageChannelId   String?   @map("storage_channel_id") @db.VarChar(36)
+  status             String    @default("running") @db.VarChar(32)
+  scannedCount       Int       @default(0) @map("scanned_count")
+  importedCount      Int       @default(0) @map("imported_count")
+  missingRemoteCount Int       @default(0) @map("missing_remote_count")
+  inconsistentCount  Int       @default(0) @map("inconsistent_count")
+  detailsJson        String?   @map("details_json") @db.Text
+  startedAt          DateTime  @default(now()) @map("started_at")
+  finishedAt         DateTime? @map("finished_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storageChannel StorageChannel? @relation(fields: [storageChannelId], references: [id], onDelete: SetNull)
+
+  @@index([userId, startedAt])
+  @@map("sync_jobs")
+}
+
+model ActivityLog {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  userId       String?  @map("user_id") @db.VarChar(36)
+  action       String   @db.VarChar(100)
+  resourceType String?  @map("resource_type") @db.VarChar(64)
+  resourceId   String?  @map("resource_id") @db.VarChar(64)
+  severity     String   @default("info") @db.VarChar(16)
+  ipAddress    String?  @map("ip_address") @db.VarChar(64)
+  metadataJson String?  @map("metadata_json") @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action])
+  @@map("activity_logs")
+}
+
+model UserSetting {
+  id                     String   @id @default(uuid()) @db.VarChar(36)
+  userId                 String   @unique @map("user_id") @db.VarChar(36)
+  theme                  String   @default("system") @db.VarChar(16)
+  defaultView            String   @default("grid") @db.VarChar(16)
+  language               String   @default("es") @db.VarChar(16)
+  maxConcurrentTransfers Int      @default(3) @map("max_concurrent_transfers")
+  autoDeduplicate        Boolean  @default(true) @map("auto_deduplicate")
+  cacheMaxMb             Int      @default(512) @map("cache_max_mb")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}

@@ -1,0 +1,18 @@
+{
+  "name": "TeleCloud – Personal Cloud Storage",
+  "short_name": "TeleCloud",
+  "description": "Plataforma personal de almacenamiento en la nube respaldada por Telegram MTProto",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0284c7",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
