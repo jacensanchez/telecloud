@@ -316,7 +316,7 @@ model UserSetting {
   id                     String   @id @default(uuid()) @db.VarChar(36)
   userId                 String   @unique @map("user_id") @db.VarChar(36)
   theme                  String   @default("system") @db.VarChar(16)
-  defaultView            String   @default("grid") @db.VarChar(16)
+  defaultView            String   @default("grid") @map("default_view") @db.VarChar(16)
   language               String   @default("es") @db.VarChar(16)
   maxConcurrentTransfers Int      @default(3) @map("max_concurrent_transfers")
   autoDeduplicate        Boolean  @default(true) @map("auto_deduplicate")

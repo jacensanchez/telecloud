@@ -319,7 +319,7 @@ model UserSetting {
   id                     String   @id @default(uuid())
   userId                 String   @unique @map("user_id")
   theme                  String   @default("system")
-  defaultView            String   @default("grid")
+  defaultView            String   @default("grid") @map("default_view")
   language               String   @default("es")
   maxConcurrentTransfers Int      @default(3) @map("max_concurrent_transfers")
   autoDeduplicate        Boolean  @default(true) @map("auto_deduplicate")
