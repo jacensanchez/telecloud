@@ -15,6 +15,8 @@ import folderRoutes from './routes/folders';
 import fileRoutes from './routes/files';
 import albumRoutes from './routes/albums';
 import tagRoutes from './routes/tags';
+import shareRoutes from './routes/shares';
+import publicShareRoutes from './routes/publicShares';
 import systemRoutes from './routes/system';
 
 export function createApp() {
@@ -85,6 +87,8 @@ export function createApp() {
   app.use('/api/files', fileRoutes);
   app.use('/api/albums', albumRoutes);
   app.use('/api/tags', tagRoutes);
+  app.use('/api/shares', shareRoutes);
+  app.use('/api/public/share', publicShareRoutes);
   app.use('/api', systemRoutes);
 
   app.use('/api/*', (_req, res) => {

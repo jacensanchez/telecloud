@@ -15,6 +15,7 @@ import {
   Copy,
   Eye,
   FolderKanban,
+  Share2,
 } from 'lucide-react';
 import { FileItem, TagItem } from '@/types/api';
 import { formatBytes, formatDate } from '@/lib/utils';
@@ -36,12 +37,14 @@ export function FileDetailsDrawer({
   file,
   onClose,
   onPreview,
+  onShare,
   onUpdated,
   onToggleFavorite,
 }: {
   file: FileItem | null;
   onClose: () => void;
   onPreview: (file: FileItem) => void;
+  onShare?: (file: FileItem) => void;
   onUpdated: (updatedFile?: FileItem) => void;
   onToggleFavorite: (file: FileItem) => void;
 }) {
@@ -148,6 +151,11 @@ export function FileDetailsDrawer({
             <Button size="sm" onClick={() => onPreview(file)}>
               <Eye className="h-3.5 w-3.5" /> Vista previa
             </Button>
+            {onShare && (
+              <Button size="sm" variant="outline" onClick={() => onShare(file)}>
+                <Share2 className="h-3.5 w-3.5" /> Compartir
+              </Button>
+            )}
             <a
               href={getFileDownloadUrl(file.id)}
               download

@@ -33,6 +33,7 @@ import {
   FileArchive,
   Play,
   ListPlus,
+  Share2,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -57,6 +58,7 @@ import { FileCategoryIcon } from '@/components/files/FileIcon';
 import { SmartThumbnail } from '@/components/files/SmartThumbnail';
 import { FileDetailsDrawer } from '@/components/files/FileDetailsDrawer';
 import { PreviewModal } from '@/components/files/PreviewModal';
+import { ShareModal, ShareTarget } from '@/components/files/ShareModal';
 
 export type DriveMode = 'drive' | 'documents' | 'audio' | 'recent' | 'favorites' | 'trash' | 'tag';
 
@@ -116,6 +118,7 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
   } | null>(null);
   const [confirmPermanent, setConfirmPermanent] = useState<{ fileIds: string[]; title: string; message: string } | null>(null);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
 
   const { data: albumsListData } = useQuery({
     queryKey: ['albums'],
@@ -817,6 +820,16 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
                         <Button
                           size="icon"
                           variant="ghost"
+                          title="Compartir carpeta"
+                          onClick={() =>
+                            setShareTarget({ resourceType: 'folder', id: folder.id, name: folder.name })
+                          }
+                        >
+                          <Share2 className="h-3.5 w-3.5 text-primary" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
                           title="Renombrar carpeta"
                           onClick={() => setRenameTarget({ type: 'folder', id: folder.id, name: folder.name })}
                         >
@@ -990,6 +1003,20 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
                             </a>
                             {mode !== 'trash' ? (
                               <>
+                                <button
+                                  type="button"
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-primary hover:bg-muted"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setShareTarget({
+                                      resourceType: 'file',
+                                      id: file.id,
+                                      name: file.customName,
+                                    });
+                                  }}
+                                >
+                                  <Share2 className="h-3.5 w-3.5" /> Compartir enlace
+                                </button>
                                 <button
                                   type="button"
                                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-muted"
@@ -1221,6 +1248,22 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">{formatDate(file.createdAt)}</td>
                           <td className="px-4 py-2.5">
                             <div className="flex justify-end gap-1">
+                              {mode !== 'trash' && (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    setShareTarget({
+                                      resourceType: 'file',
+                                      id: file.id,
+                                      name: file.customName,
+                                    })
+                                  }
+                                  title="Compartir enlace"
+                                >
+                                  <Share2 className="h-4 w-4 text-primary" />
+                                </Button>
+                              )}
                               <Button
                                 size="icon"
                                 variant="ghost"
@@ -1275,6 +1318,7 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
           file={detailsFile}
           onClose={() => setDetailsFile(null)}
           onPreview={(f) => setPreviewFile(f)}
+          onShare={(f) => setShareTarget({ resourceType: 'file', id: f.id, name: f.customName })}
           onUpdated={(updated) => {
             if (updated) setDetailsFile(updated);
             invalidateAll();
@@ -1282,6 +1326,9 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
           onToggleFavorite={handleToggleFavorite}
         />
       )}
+
+      {/* Share Modal */}
+      <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
       {/* Preview Modal */}
       <PreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />

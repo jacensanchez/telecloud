@@ -34,6 +34,7 @@ describe('TeleCloud API Integration Suite', () => {
     // Clean database tables before integration run
     await prisma.albumFile.deleteMany();
     await prisma.album.deleteMany();
+    await prisma.shareLink.deleteMany();
     await prisma.fileTag.deleteMany();
     await prisma.tag.deleteMany();
     await prisma.favorite.deleteMany();
@@ -297,6 +298,92 @@ describe('TeleCloud API Integration Suite', () => {
       .attach('thumbnail', testImagePath);
     expect(thumbUploadRes.status).toBe(201);
     expect(thumbUploadRes.body.hasThumbnail).toBe(true);
+
+    // Secure share link with security code & download disabled
+    const createShare = await request(app)
+      .post('/api/shares')
+      .set('Cookie', userACookie)
+      .set('X-CSRF-Token', userACsrf)
+      .send({
+        resourceType: 'file',
+        fileId: uploadedFileId,
+        securityCode: '482915',
+        allowDownload: false,
+        expiresInHours: 24,
+        maxAccessCount: 5,
+      });
+    expect(createShare.status).toBe(201);
+    const shareToken = createShare.body.share.token as string;
+    const shareId = createShare.body.share.id as string;
+    expect(createShare.body.share.hasSecurityCode).toBe(true);
+
+    // Guest inspecting share before unlock gets locked=true without file metadata
+    const lockedRes = await request(app).get(`/api/public/share/${shareToken}`);
+    expect(lockedRes.status).toBe(200);
+    expect(lockedRes.body.locked).toBe(true);
+    expect(lockedRes.body.file).toBeUndefined();
+
+    // Wrong code must fail with 401
+    const wrongCode = await request(app)
+      .post(`/api/public/share/${shareToken}/unlock`)
+      .send({ code: '000000' });
+    expect(wrongCode.status).toBe(401);
+
+    // Correct code unlocks and issues HttpOnly unlock cookie
+    const unlockOk = await request(app)
+      .post(`/api/public/share/${shareToken}/unlock`)
+      .send({ code: '482915' });
+    expect(unlockOk.status).toBe(200);
+    const guestCookies = ((unlockOk.headers['set-cookie'] as unknown as string[]) || [])
+      .map((c) => c.split(';')[0])
+      .join('; ');
+
+    // Unlocked guest can view metadata & stream, but download is forbidden (403)
+    const unlockedView = await request(app)
+      .get(`/api/public/share/${shareToken}`)
+      .set('Cookie', guestCookies);
+    expect(unlockedView.status).toBe(200);
+    expect(unlockedView.body.locked).toBe(false);
+    expect(unlockedView.body.file.id).toBe(uploadedFileId);
+
+    const blockedDl = await request(app)
+      .get(`/api/public/share/${shareToken}/download`)
+      .set('Cookie', guestCookies);
+    expect(blockedDl.status).toBe(403);
+
+    // Revoking share link immediately blocks guest with 410
+    await request(app)
+      .patch(`/api/shares/${shareId}`)
+      .set('Cookie', userACookie)
+      .set('X-CSRF-Token', userACsrf)
+      .send({ revoked: true });
+
+    const afterRevoke = await request(app)
+      .get(`/api/public/share/${shareToken}`)
+      .set('Cookie', guestCookies);
+    expect(afterRevoke.status).toBe(410);
+
+    // Folder share link without security code allows ZIP download
+    const folderShare = await request(app)
+      .post('/api/shares')
+      .set('Cookie', userACookie)
+      .set('X-CSRF-Token', userACsrf)
+      .send({
+        resourceType: 'folder',
+        folderId,
+        allowDownload: true,
+      });
+    expect(folderShare.status).toBe(201);
+    const folderShareToken = folderShare.body.share.token as string;
+
+    const publicFolderRes = await request(app).get(`/api/public/share/${folderShareToken}`);
+    expect(publicFolderRes.status).toBe(200);
+    expect(publicFolderRes.body.resourceType).toBe('folder');
+    expect(publicFolderRes.body.files.length).toBeGreaterThanOrEqual(1);
+
+    const publicZipRes = await request(app).get(`/api/public/share/${folderShareToken}/download-zip`);
+    expect(publicZipRes.status).toBe(200);
+    expect(publicZipRes.headers['content-type']).toContain('application/zip');
   });
 
   it('preserves remote object when permanently deleting 1 of 2 logical copies', async () => {

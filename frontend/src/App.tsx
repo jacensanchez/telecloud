@@ -10,6 +10,8 @@ import { DrivePage } from '@/pages/DrivePage';
 import { PhotosPage } from '@/pages/PhotosPage';
 import { AlbumsPage } from '@/pages/AlbumsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { SharedLinksPage } from '@/pages/SharedLinksPage';
+import { PublicSharePage } from '@/pages/PublicSharePage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,7 +22,7 @@ const queryClient = new QueryClient({
   },
 });
 
-function AppRoutes() {
+function AuthenticatedRoutes() {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -55,6 +57,7 @@ function AppRoutes() {
             <Route path="tags/:tagId" element={<DrivePage mode="tag" />} />
             <Route path="recent" element={<DrivePage mode="recent" />} />
             <Route path="favorites" element={<DrivePage mode="favorites" />} />
+            <Route path="shared" element={<SharedLinksPage />} />
             <Route path="trash" element={<DrivePage mode="trash" />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -70,7 +73,10 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
-          <AppRoutes />
+          <Routes>
+            <Route path="/s/:token" element={<PublicSharePage />} />
+            <Route path="*" element={<AuthenticatedRoutes />} />
+          </Routes>
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

@@ -33,6 +33,7 @@ model User {
   syncJobs         SyncJob[]
   activityLogs     ActivityLog[]
   settings         UserSetting?
+  shareLinks       ShareLink[]
 
   @@map("users")
 }
@@ -109,8 +110,9 @@ model Folder {
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children Folder[] @relation("FolderTree")
-  files    File[]
+  children   Folder[]    @relation("FolderTree")
+  files      File[]
+  shareLinks ShareLink[]
 
   @@index([userId, parentId, deletedAt])
   @@map("folders")
@@ -175,6 +177,7 @@ model File {
   albumFiles    AlbumFile[]
   fileTags      FileTag[]
   favorites     Favorite[]
+  shareLinks    ShareLink[]
 
   @@index([userId, folderId, deletedAt])
   @@index([userId, category, deletedAt])
@@ -329,4 +332,31 @@ model UserSetting {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_settings")
+}
+
+model ShareLink {
+  id             String    @id @default(uuid())
+  userId         String    @map("user_id")
+  token          String    @unique
+  resourceType   String    @map("resource_type")
+  fileId         String?   @map("file_id")
+  folderId       String?   @map("folder_id")
+  title          String?
+  passwordHash   String?   @map("password_hash")
+  allowDownload  Boolean   @default(true) @map("allow_download")
+  expiresAt      DateTime? @map("expires_at")
+  maxAccessCount Int?      @map("max_access_count")
+  accessCount    Int       @default(0) @map("access_count")
+  revokedAt      DateTime? @map("revoked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file   File?   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  folder Folder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([fileId])
+  @@index([folderId])
+  @@map("share_links")
 }

@@ -12,6 +12,7 @@ export const es = {
     tags: 'Etiquetas',
     recent: 'Recientes',
     favorites: 'Favoritos',
+    shared: 'Compartidos',
     trash: 'Papelera',
     settings: 'Configuración',
   },

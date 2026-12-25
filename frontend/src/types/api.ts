@@ -204,3 +204,53 @@ export interface ActivityEvent {
   metadata: Record<string, unknown> | null;
   createdAt: string;
 }
+
+export interface ShareLinkItem {
+  id: string;
+  token: string;
+  resourceType: 'file' | 'folder';
+  fileId: string | null;
+  folderId: string | null;
+  resourceName: string;
+  resourceCategory: string;
+  resourceSizeBytes: number | null;
+  title: string | null;
+  hasSecurityCode: boolean;
+  allowDownload: boolean;
+  expiresAt: string | null;
+  maxAccessCount: number | null;
+  accessCount: number;
+  revokedAt: string | null;
+  status: 'active' | 'expired' | 'limit_reached' | 'revoked';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicSharedFile {
+  id: string;
+  customName: string;
+  extension: string;
+  mimeType: string;
+  category: 'photo' | 'video' | 'document' | 'audio' | 'other';
+  sizeBytes: number;
+  mediaWidth: number | null;
+  mediaHeight: number | null;
+  hasThumbnail: boolean;
+  createdAt: string;
+}
+
+export interface PublicSharePayload {
+  locked: boolean;
+  resourceType: 'file' | 'folder';
+  title: string;
+  allowDownload: boolean;
+  expiresAt: string | null;
+  maxAccessCount?: number | null;
+  accessCount?: number;
+  file?: PublicSharedFile;
+  rootFolderId?: string;
+  currentFolderId?: string;
+  breadcrumbs?: Array<{ id: string; name: string }>;
+  folders?: Array<{ id: string; name: string; fileCount: number; createdAt: string }>;
+  files?: PublicSharedFile[];
+}

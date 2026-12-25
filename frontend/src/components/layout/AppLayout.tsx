@@ -30,6 +30,7 @@ import {
   Tag as TagIcon,
   Plus,
   Keyboard,
+  Share2,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useTransfers } from '@/context/TransferContext';
@@ -130,6 +131,7 @@ export function AppLayout() {
     { to: '/documents', label: t.nav.documents, icon: FileText },
     { to: '/recent', label: t.nav.recent, icon: Clock },
     { to: '/favorites', label: t.nav.favorites, icon: Star },
+    { to: '/shared', label: t.nav.shared, icon: Share2 },
     { to: '/trash', label: t.nav.trash, icon: Trash2 },
     { to: '/settings', label: t.nav.settings, icon: Settings },
   ];

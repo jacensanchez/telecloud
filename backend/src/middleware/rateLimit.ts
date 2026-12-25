@@ -26,3 +26,16 @@ export const authRateLimiter = rateLimit({
     },
   },
 });
+
+export const shareUnlockRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.isTest ? 1000 : 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'SHARE_UNLOCK_RATE_LIMIT',
+      message: 'Demasiados intentos con código de seguridad. Espera unos minutos antes de reintentar.',
+    },
+  },
+});
