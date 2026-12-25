@@ -175,7 +175,11 @@ export function SmartThumbnail({
     };
   }, [file.id, isVideo, needsClientThumb]);
 
-  const thumbSrc = file.hasThumbnail && !imgFailed ? getFileThumbnailUrl(file.id) : localThumbUrl;
+  const isPhoto = file.category === 'photo';
+  const thumbSrc =
+    file.hasThumbnail && !imgFailed
+      ? getFileThumbnailUrl(file.id)
+      : localThumbUrl || (isPhoto && !imgFailed ? getFileStreamUrl(file.id) : null);
 
   return (
     <div ref={containerRef} className="relative flex h-full w-full items-center justify-center overflow-hidden">

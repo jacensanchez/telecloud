@@ -301,14 +301,20 @@ export class TelegramStorageProvider implements StorageProvider {
 
   async listPrivateChannels(userId: string): Promise<TelegramChannelInfo[]> {
     const client = await this.getClientForUser(userId);
-    const dialogs = await withControlledRetry(() => client.getDialogs({ limit: 100 }), {
+    const dialogs = await withControlledRetry(() => client.getDialogs({ limit: 150 }), {
       operationName: 'telegram.getDialogs',
     });
 
-    const channels: TelegramChannelInfo[] = [];
+    const channels: TelegramChannelInfo[] = [
+      {
+        externalChannelId: 'me',
+        accessHash: '',
+        title: 'Mensajes guardados (Saved Messages)',
+      },
+    ];
     for (const dialog of dialogs) {
       const entity = dialog.entity;
-      if (entity && entity instanceof Api.Channel && entity.broadcast && entity.creator) {
+      if (entity && entity instanceof Api.Channel && (entity.creator || entity.adminRights)) {
         channels.push({
           externalChannelId: String(entity.id),
           accessHash: String(entity.accessHash ?? ''),
@@ -348,7 +354,13 @@ export class TelegramStorageProvider implements StorageProvider {
     };
   }
 
-  private buildInputChannel(externalChannelId: string, accessHash?: string | null): Api.InputPeerChannel {
+  private buildInputChannel(
+    externalChannelId: string,
+    accessHash?: string | null
+  ): Api.InputPeerChannel | Api.InputPeerSelf {
+    if (externalChannelId === 'me') {
+      return new Api.InputPeerSelf();
+    }
     return new Api.InputPeerChannel({
       channelId: BigInt(externalChannelId) as unknown as never,
       accessHash: BigInt(accessHash || '0') as unknown as never,
@@ -405,10 +417,25 @@ export class TelegramStorageProvider implements StorageProvider {
       );
     }
 
-    const totalSize =
-      'document' in message.media && message.media.document && 'size' in message.media.document
-        ? Number(message.media.document.size)
-        : undefined;
+    let totalSize: number | undefined;
+    if ('document' in message.media && message.media.document && 'size' in message.media.document) {
+      totalSize = Number(message.media.document.size);
+    } else if (message.media instanceof Api.MessageMediaPhoto && message.media.photo instanceof Api.Photo) {
+      // For regular Telegram Photo messages, download buffer once (photos are small, <5 MB) and slice for Range
+      const downloaded = await withControlledRetry(
+        () => client.downloadMedia(message, {}),
+        { operationName: 'telegram.downloadPhoto' }
+      );
+      const buf = Buffer.isBuffer(downloaded)
+        ? downloaded
+        : typeof downloaded === 'string'
+        ? Buffer.from(downloaded, 'binary')
+        : Buffer.alloc(0);
+      const start = params.start ?? 0;
+      const end = params.end !== undefined ? Math.min(params.end, buf.length - 1) : buf.length - 1;
+      const sliced = buf.length > 0 ? buf.subarray(start, end + 1) : buf;
+      return { stream: Readable.from([sliced]), totalSize: buf.length };
+    }
 
     const start = params.start ?? 0;
     const end = params.end ?? (totalSize !== undefined ? totalSize - 1 : undefined);
@@ -487,40 +514,110 @@ export class TelegramStorageProvider implements StorageProvider {
     userId: string,
     channelExternalId: string,
     channelAccessHash?: string | null,
-    limit = 300
+    limit = 1000
   ): Promise<RemoteFileDescriptor[]> {
     const client = await this.getClientForUser(userId);
     const peer = this.buildInputChannel(channelExternalId, channelAccessHash);
 
-    const messages = await withControlledRetry(
-      () => client.getMessages(peer, { limit }),
-      { operationName: 'telegram.listChannelFiles' }
-    );
+    const mimeToExt = (mime: string): string => {
+      const map: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+        'image/gif': 'gif',
+        'video/mp4': 'mp4',
+        'video/webm': 'webm',
+        'video/quicktime': 'mov',
+        'audio/mpeg': 'mp3',
+        'audio/ogg': 'ogg',
+        'audio/wav': 'wav',
+        'audio/mp4': 'm4a',
+        'audio/flac': 'flac',
+        'application/pdf': 'pdf',
+      };
+      return map[mime.toLowerCase()] || '';
+    };
 
     const results: RemoteFileDescriptor[] = [];
-    for (const msg of messages) {
-      if (!msg.media || !('document' in msg.media) || !msg.media.document) continue;
-      const doc = msg.media.document;
-      if (!(doc instanceof Api.Document)) continue;
+    let offsetId = 0;
+    const batchSize = 100;
 
-      let fileName = `telegram_${msg.id}`;
-      for (const attr of doc.attributes || []) {
-        if (attr instanceof Api.DocumentAttributeFilename && attr.fileName) {
-          fileName = attr.fileName;
-          break;
+    while (results.length < limit) {
+      const remaining = Math.min(batchSize, limit - results.length);
+      const messages = await withControlledRetry(
+        () => client.getMessages(peer, { limit: remaining, offsetId }),
+        { operationName: 'telegram.listChannelFiles' }
+      );
+
+      if (!messages || messages.length === 0) break;
+
+      for (const msg of messages) {
+        if (!msg.media) continue;
+
+        if ('document' in msg.media && msg.media.document instanceof Api.Document) {
+          const doc = msg.media.document;
+          const mime = doc.mimeType || 'application/octet-stream';
+          let fileName = '';
+          let audioTitle = '';
+
+          for (const attr of doc.attributes || []) {
+            if (attr instanceof Api.DocumentAttributeFilename && attr.fileName) {
+              fileName = attr.fileName;
+              break;
+            }
+            if (attr instanceof Api.DocumentAttributeAudio) {
+              const parts = [attr.performer, attr.title].filter(Boolean);
+              if (parts.length > 0) audioTitle = parts.join(' - ');
+            }
+          }
+
+          if (!fileName) {
+            const ext = mimeToExt(mime);
+            const base = audioTitle || `telegram_${msg.id}`;
+            fileName = ext ? `${base}.${ext}` : base;
+          }
+
+          results.push({
+            externalChannelId: channelExternalId,
+            externalMessageId: String(msg.id),
+            externalFileId: String(doc.id),
+            fileName,
+            mimeType: mime,
+            sizeBytes: Number(doc.size || 0),
+            uploadedAt: new Date((msg.date || Math.floor(Date.now() / 1000)) * 1000),
+            caption: msg.message || undefined,
+          });
+        } else if (msg.media instanceof Api.MessageMediaPhoto && msg.media.photo instanceof Api.Photo) {
+          const photo = msg.media.photo;
+          let sizeBytes = 0;
+          for (const s of photo.sizes || []) {
+            if ('size' in s && typeof s.size === 'number' && s.size > sizeBytes) {
+              sizeBytes = s.size;
+            } else if ('sizes' in s && Array.isArray(s.sizes) && s.sizes.length > 0) {
+              const maxProg = Math.max(...s.sizes.map(Number));
+              if (maxProg > sizeBytes) sizeBytes = maxProg;
+            }
+          }
+
+          const captionSnippet = msg.message?.trim().slice(0, 60).replace(/[^\w\s-]/g, '');
+          const fileName = captionSnippet ? `${captionSnippet}_${msg.id}.jpg` : `foto_telegram_${msg.id}.jpg`;
+
+          results.push({
+            externalChannelId: channelExternalId,
+            externalMessageId: String(msg.id),
+            externalFileId: String(photo.id),
+            fileName,
+            mimeType: 'image/jpeg',
+            sizeBytes,
+            uploadedAt: new Date((msg.date || Math.floor(Date.now() / 1000)) * 1000),
+            caption: msg.message || undefined,
+          });
         }
       }
 
-      results.push({
-        externalChannelId: channelExternalId,
-        externalMessageId: String(msg.id),
-        externalFileId: String(doc.id),
-        fileName,
-        mimeType: doc.mimeType || 'application/octet-stream',
-        sizeBytes: Number(doc.size || 0),
-        uploadedAt: new Date((msg.date || Math.floor(Date.now() / 1000)) * 1000),
-        caption: msg.message || undefined,
-      });
+      const lastMsg = messages[messages.length - 1];
+      if (!lastMsg || lastMsg.id === offsetId || messages.length < remaining) break;
+      offsetId = lastMsg.id;
     }
 
     return results;

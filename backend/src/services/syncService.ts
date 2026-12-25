@@ -82,6 +82,7 @@ export async function runChannelSync(userId: string, ipAddress?: string) {
             category,
             sizeBytes: BigInt(remote.sizeBytes),
             sha256Hash: fallbackHash,
+            capturedAt: remote.uploadedAt,
             syncStatus: 'imported',
           },
         });

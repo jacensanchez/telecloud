@@ -6,6 +6,7 @@ import { requireAuth, requireCsrf } from '../middleware/auth';
 import { storageManager } from '../storage/StorageManager';
 import { AppError } from '../utils/errors';
 import { logActivity } from '../services/activityService';
+import { runChannelSync } from '../services/syncService';
 
 const router = Router();
 router.use(requireAuth, requireCsrf);
@@ -248,7 +249,14 @@ router.post('/channels/select', async (req: Request, res: Response, next: NextFu
       },
     });
 
-    res.json({ channel });
+    let syncJob = null;
+    try {
+      syncJob = await runChannelSync(userId, req.ip);
+    } catch {
+      // Allow channel selection to succeed even if immediate sync hits transient error
+    }
+
+    res.json({ channel, syncJob });
   } catch (err) {
     next(err);
   }

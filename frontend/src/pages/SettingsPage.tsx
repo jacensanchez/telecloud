@@ -334,9 +334,17 @@ export function SettingsPage() {
                   <strong>{tgStatus.activeChannel?.title || 'Sin seleccionar'}</strong>
                 </p>
               </div>
-              <Button variant="destructive" size="sm" onClick={() => setUnlinkConfirmOpen(true)}>
-                <Unlink className="h-4 w-4" /> Desvincular Telegram
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {tgStatus.activeChannel && (
+                  <Button size="sm" onClick={handleRunSync} disabled={syncing}>
+                    <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+                    {syncing ? 'Cargando de Telegram...' : 'Cargar archivos de Telegram'}
+                  </Button>
+                )}
+                <Button variant="destructive" size="sm" onClick={() => setUnlinkConfirmOpen(true)}>
+                  <Unlink className="h-4 w-4" /> Desvincular Telegram
+                </Button>
+              </div>
             </div>
 
             {/* Channel selection / creation */}
@@ -371,13 +379,31 @@ export function SettingsPage() {
                       <Button
                         size="sm"
                         variant="secondary"
+                        disabled={tgBusy}
                         onClick={async () => {
-                          await apiRequest('/telegram/channels/select', {
-                            method: 'POST',
-                            body: JSON.stringify(ch),
-                          });
-                          refetchTg();
-                          setTgMessage({ type: 'ok', text: `Canal "${ch.title}" seleccionado.` });
+                          setTgBusy(true);
+                          try {
+                            const res = await apiRequest<{
+                              syncJob?: { scannedCount: number; importedCount: number } | null;
+                            }>('/telegram/channels/select', {
+                              method: 'POST',
+                              body: JSON.stringify(ch),
+                            });
+                            refetchTg();
+                            refetchSyncJobs();
+                            queryClient.invalidateQueries({ queryKey: ['files'] });
+                            queryClient.invalidateQueries({ queryKey: ['media'] });
+                            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                            const importedInfo = res.syncJob
+                              ? ` Se escanearon ${res.syncJob.scannedCount} archivo(s) y se importaron ${res.syncJob.importedCount}.`
+                              : '';
+                            setTgMessage({
+                              type: 'ok',
+                              text: `Canal "${ch.title}" seleccionado.${importedInfo}`,
+                            });
+                          } finally {
+                            setTgBusy(false);
+                          }
                         }}
                       >
                         Usar
