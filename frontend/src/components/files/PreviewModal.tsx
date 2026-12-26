@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Download, ZoomIn, ZoomOut, RotateCcw, ShieldAlert } from 'lucide-react';
+import { X, Download, ZoomIn, ZoomOut, RotateCcw, ShieldAlert, Share2 } from 'lucide-react';
 import { FileItem } from '@/types/api';
 import { apiRequest, getFileDownloadUrl, getFileStreamUrl } from '@/lib/api';
 import { formatBytes, formatDate } from '@/lib/utils';
@@ -9,7 +9,15 @@ import { FileCategoryIcon } from './FileIcon';
 const TEXT_EXTS = new Set(['txt', 'md', 'json', 'csv', 'xml', 'log', 'yaml', 'yml', 'ts', 'js', 'css', 'html']);
 const OFFICE_EXTS = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp']);
 
-export function PreviewModal({ file, onClose }: { file: FileItem | null; onClose: () => void }) {
+export function PreviewModal({
+  file,
+  onClose,
+  onShare,
+}: {
+  file: FileItem | null;
+  onClose: () => void;
+  onShare?: (file: FileItem) => void;
+}) {
   const [zoom, setZoom] = useState(1);
   const [textPreview, setTextPreview] = useState<{ content: string; truncated: boolean } | null>(null);
   const [loadingText, setLoadingText] = useState(false);
@@ -110,6 +118,11 @@ export function PreviewModal({ file, onClose }: { file: FileItem | null; onClose
               </Button>
             </>
           )}
+          {onShare && (
+            <Button size="sm" variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20" onClick={() => onShare(file)}>
+              <Share2 className="h-4 w-4" /> Compartir
+            </Button>
+          )}
           <a
             href={getFileDownloadUrl(file.id)}
             download
@@ -129,8 +142,13 @@ export function PreviewModal({ file, onClose }: { file: FileItem | null; onClose
         </div>
       </div>
 
-      {/* Content */}
-      <div className="flex flex-1 items-center justify-center overflow-auto p-6">
+      {/* Content — clicking anywhere on the dark backdrop closes the preview */}
+      <div
+        className="flex flex-1 items-center justify-center overflow-auto p-6"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
         {isImage && (
           <img
             src={streamUrl}

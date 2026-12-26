@@ -21,6 +21,7 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Modal } from '@/
 import { PhotoLightbox } from '@/components/media/PhotoLightbox';
 import { SmartThumbnail } from '@/components/files/SmartThumbnail';
 import { PreviewModal } from '@/components/files/PreviewModal';
+import { ShareModal, ShareTarget } from '@/components/files/ShareModal';
 
 export function AlbumsPage() {
   const { albumId } = useParams();
@@ -44,6 +45,7 @@ export function AlbumsPage() {
   const [deleteTarget, setDeleteTarget] = useState<AlbumSummary | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
 
   const { data: albumsData, isLoading } = useQuery({
     queryKey: ['albums'],
@@ -288,9 +290,16 @@ export function AlbumsPage() {
           onChangeIndex={setLightboxIdx}
           onClose={() => setLightboxIdx(null)}
           onToggleFavorite={handleToggleFavorite}
+          onShare={(f) => setShareTarget({ resourceType: 'file', id: f.id, name: f.customName })}
         />
 
-        <PreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+        <PreviewModal
+          file={previewFile}
+          onClose={() => setPreviewFile(null)}
+          onShare={(f) => setShareTarget({ resourceType: 'file', id: f.id, name: f.customName })}
+        />
+
+        <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
         {/* Edit Album Modal */}
         <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Editar álbum">

@@ -10,6 +10,7 @@ import {
   Download,
   Music,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 import { useAudioPlayer } from '@/context/AudioPlayerContext';
 import { getFileDownloadUrl } from '@/lib/api';
@@ -28,6 +29,9 @@ export function AudioPlayerBar() {
     currentIndex,
     currentTrack,
     isPlaying,
+    isBuffering,
+    bufferedPercent,
+    errorMessage,
     currentTime,
     duration,
     volume,
@@ -48,6 +52,8 @@ export function AudioPlayerBar() {
   } = useAudioPlayer();
 
   if (!currentTrack) return null;
+
+  const playedPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
     <div className="relative z-30 border-t border-border bg-card/95 backdrop-blur-md">
@@ -109,13 +115,19 @@ export function AudioPlayerBar() {
             <p className="truncate text-sm font-semibold text-foreground" title={currentTrack.customName}>
               {currentTrack.customName}
             </p>
-            <p className="text-[11px] text-muted-foreground">
-              {formatBytes(currentTrack.sizeBytes)} · Pista {currentIndex + 1} de {queue.length}
+            <p className="truncate text-[11px] text-muted-foreground">
+              {errorMessage ? (
+                <span className="text-destructive">{errorMessage}</span>
+              ) : isBuffering ? (
+                'Cargando buffer de audio...'
+              ) : (
+                `${formatBytes(currentTrack.sizeBytes)} · Pista ${currentIndex + 1} de ${queue.length}`
+              )}
             </p>
           </div>
         </div>
 
-        {/* Center Controls + Progress */}
+        {/* Center Controls + Buffered Progress */}
         <div className="flex w-full flex-col items-center gap-1 sm:w-auto sm:flex-1 sm:max-w-lg">
           <div className="flex items-center gap-3">
             <button
@@ -133,7 +145,13 @@ export function AudioPlayerBar() {
               aria-label={isPlaying ? 'Pausar audio' : 'Reproducir audio'}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform hover:scale-105"
             >
-              {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
+              {isBuffering ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="h-4 w-4" />
+              ) : (
+                <Play className="ml-0.5 h-4 w-4" />
+              )}
             </button>
             <button
               type="button"
@@ -148,16 +166,28 @@ export function AudioPlayerBar() {
 
           <div className="flex w-full items-center gap-2 text-[11px] text-muted-foreground">
             <span className="w-9 text-right font-mono">{formatTrackTime(currentTime)}</span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              step={0.5}
-              value={Math.min(currentTime, duration || 0)}
-              onChange={(e) => seek(Number(e.target.value))}
-              aria-label="Progreso de reproducción"
-              className="h-1.5 flex-1 cursor-pointer accent-primary"
-            />
+            <div className="relative flex flex-1 items-center">
+              <div className="pointer-events-none absolute inset-x-0 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full bg-primary/30 transition-all duration-300"
+                  style={{ width: `${bufferedPercent}%` }}
+                />
+                <div
+                  className="absolute inset-y-0 left-0 bg-primary transition-all duration-150"
+                  style={{ width: `${playedPercent}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={duration || 0}
+                step={0.5}
+                value={Math.min(currentTime, duration || 0)}
+                onChange={(e) => seek(Number(e.target.value))}
+                aria-label="Progreso de reproducción"
+                className="relative z-10 h-3 w-full cursor-pointer opacity-0"
+              />
+            </div>
             <span className="w-9 font-mono">{formatTrackTime(duration)}</span>
           </div>
         </div>

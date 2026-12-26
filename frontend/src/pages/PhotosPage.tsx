@@ -7,14 +7,18 @@ import {
   Calendar,
   FolderPlus,
   CheckCircle2,
-  Play,
+  Share2,
+  Eye,
+  Download,
 } from 'lucide-react';
-import { apiRequest, getFileStreamUrl, getFileThumbnailUrl } from '@/lib/api';
+import { apiRequest, getFileDownloadUrl } from '@/lib/api';
 import { AlbumSummary, FileItem } from '@/types/api';
 import { cn, formatBytes } from '@/lib/utils';
 import { Badge, Button, EmptyState, Input, Modal } from '@/components/ui/primitives';
+import { ContextMenu, ContextMenuItem } from '@/components/ui/ContextMenu';
 import { PhotoLightbox } from '@/components/media/PhotoLightbox';
 import { SmartThumbnail } from '@/components/files/SmartThumbnail';
+import { ShareModal, ShareTarget } from '@/components/files/ShareModal';
 
 type GroupGranularity = 'day' | 'month' | 'year';
 
@@ -46,6 +50,8 @@ export function PhotosPage({ mediaType = 'photo' }: { mediaType?: 'photo' | 'vid
   const [albumModalOpen, setAlbumModalOpen] = useState(false);
   const [targetAlbumId, setTargetAlbumId] = useState('');
   const [newAlbumName, setNewAlbumName] = useState('');
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; item: FileItem; flatIndex: number } | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['media', mediaType, onlyFavorites, dateFrom, dateTo],
@@ -133,6 +139,20 @@ export function PhotosPage({ mediaType = 'photo' }: { mediaType?: 'photo' | 'vid
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {selectedIds.size === 1 && (() => {
+            const single = items.find((it) => selectedIds.has(it.id));
+            if (!single) return null;
+            return (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShareTarget({ resourceType: 'file', id: single.id, name: single.customName })}
+              >
+                <Share2 className="h-4 w-4 text-primary" /> Compartir
+              </Button>
+            );
+          })()}
+
           {selectedIds.size > 0 && (
             <Button size="sm" onClick={() => setAlbumModalOpen(true)}>
               <FolderPlus className="h-4 w-4" /> Añadir {selectedIds.size} a álbum
@@ -214,6 +234,10 @@ export function PhotosPage({ mediaType = 'photo' }: { mediaType?: 'photo' | 'vid
                     <div
                       key={item.id}
                       onClick={() => setLightboxIdx(flatIndex)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setCtxMenu({ x: e.clientX, y: e.clientY, item, flatIndex });
+                      }}
                       className={cn(
                         'group relative aspect-square cursor-pointer overflow-hidden rounded-xl bg-muted shadow-sm transition-all',
                         selected && 'ring-3 ring-primary'
@@ -265,7 +289,63 @@ export function PhotosPage({ mediaType = 'photo' }: { mediaType?: 'photo' | 'vid
         onChangeIndex={setLightboxIdx}
         onClose={() => setLightboxIdx(null)}
         onToggleFavorite={handleToggleFavorite}
+        onShare={(f) => setShareTarget({ resourceType: 'file', id: f.id, name: f.customName })}
       />
+
+      {/* Right-click Context Menu */}
+      <ContextMenu
+        position={ctxMenu ? { x: ctxMenu.x, y: ctxMenu.y } : null}
+        onClose={() => setCtxMenu(null)}
+        items={
+          ctxMenu
+            ? ([
+                {
+                  label: 'Ver en pantalla completa',
+                  icon: <Eye className="h-3.5 w-3.5" />,
+                  onClick: () => setLightboxIdx(ctxMenu.flatIndex),
+                },
+                {
+                  label: 'Compartir enlace',
+                  icon: <Share2 className="h-3.5 w-3.5" />,
+                  variant: 'primary',
+                  onClick: () =>
+                    setShareTarget({
+                      resourceType: 'file',
+                      id: ctxMenu.item.id,
+                      name: ctxMenu.item.customName,
+                    }),
+                },
+                {
+                  label: ctxMenu.item.isFavorite ? 'Quitar de favoritos' : 'Marcar como favorito',
+                  icon: <Star className="h-3.5 w-3.5" />,
+                  onClick: () => void handleToggleFavorite(ctxMenu.item),
+                },
+                {
+                  label: 'Añadir a un álbum',
+                  icon: <FolderPlus className="h-3.5 w-3.5" />,
+                  onClick: () => {
+                    setSelectedIds(new Set([ctxMenu.item.id]));
+                    setAlbumModalOpen(true);
+                  },
+                },
+                {
+                  label: 'Descargar original',
+                  icon: <Download className="h-3.5 w-3.5" />,
+                  dividerBefore: true,
+                  onClick: () => {
+                    const a = document.createElement('a');
+                    a.href = getFileDownloadUrl(ctxMenu.item.id);
+                    a.download = ctxMenu.item.customName;
+                    a.click();
+                  },
+                },
+              ] as ContextMenuItem[])
+            : []
+        }
+      />
+
+      {/* Share Modal */}
+      <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
       {/* Add to Album Modal */}
       <Modal

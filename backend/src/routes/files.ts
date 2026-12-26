@@ -16,6 +16,7 @@ import {
   uploadSingleFile,
 } from '../services/fileService';
 import { saveThumbnailFromBuffer } from '../services/mediaService';
+import { ensureBufferedMediaPath, isEligibleForMediaBuffer } from '../services/streamCacheService';
 import { streamEntriesAsZip } from '../services/zipService';
 import { AppError } from '../utils/errors';
 import { buildContentDisposition, sanitizeFilename } from '../utils/fileUtils';
@@ -640,8 +641,40 @@ router.delete('/:id/permanent', async (req: Request, res: Response, next: NextFu
 });
 
 /**
+ * Pre-warms the local LRU media buffer for upcoming audio tracks or adjacent photos.
+ */
+router.post('/:id/prefetch', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user!.userId;
+    const file = await prisma.file.findFirst({
+      where: { id: req.params.id, userId, deletedAt: null },
+      include: {
+        storageObject: { include: { storageChannel: true } },
+      },
+    });
+    if (!file) throw new AppError('Archivo no encontrado.', 404, 'FILE_NOT_FOUND');
+
+    const size = Number(file.sizeBytes);
+    if (isEligibleForMediaBuffer(file.category, size, file.storageObject.providerType)) {
+      void ensureBufferedMediaPath({
+        storageObjectId: file.storageObject.id,
+        userId,
+        providerType: file.storageObject.providerType,
+        externalChannelId: file.storageObject.externalChannelId,
+        channelAccessHash: file.storageObject.storageChannel?.accessHash || null,
+        externalMessageId: file.storageObject.externalMessageId,
+      });
+    }
+
+    res.json({ ok: true, queued: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * Streaming endpoint with full HTTP Range Requests support (206 Partial Content).
- * Never buffers entire files into server RAM.
+ * Uses bounded local LRU disk buffer for Telegram audio & photos so seeking and previews are instant.
  */
 router.get('/:id/stream', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -656,14 +689,64 @@ router.get('/:id/stream', async (req: Request, res: Response, next: NextFunction
     });
     if (!file) throw new AppError('Archivo no encontrado.', 404, 'FILE_NOT_FOUND');
 
-    const totalSize = Number(file.sizeBytes);
-    const provider = storageManager.getProviderByType(file.storageObject.providerType);
+    let totalSize = Number(file.sizeBytes);
     const rangeHeader = req.headers.range;
 
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
     res.setHeader('Content-Disposition', buildContentDisposition(file.customName, true));
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (file.category === 'photo' || file.category === 'audio') {
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+    }
+
+    // Fast path: bounded local disk buffer for Telegram audio & photos (instant seek & replay)
+    if (isEligibleForMediaBuffer(file.category, totalSize, file.storageObject.providerType)) {
+      const bufferedPath = await ensureBufferedMediaPath({
+        storageObjectId: file.storageObject.id,
+        userId,
+        providerType: file.storageObject.providerType,
+        externalChannelId: file.storageObject.externalChannelId,
+        channelAccessHash: file.storageObject.storageChannel?.accessHash || null,
+        externalMessageId: file.storageObject.externalMessageId,
+      });
+
+      if (bufferedPath && fs.existsSync(bufferedPath)) {
+        const stat = fs.statSync(bufferedPath);
+        totalSize = stat.size;
+
+        if (rangeHeader && totalSize > 0) {
+          const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+          if (!match) {
+            res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+            return;
+          }
+          const start = match[1] ? Number(match[1]) : 0;
+          const end = match[2] ? Math.min(Number(match[2]), totalSize - 1) : totalSize - 1;
+          if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalSize) {
+            res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+            return;
+          }
+
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+          res.setHeader('Content-Length', String(end - start + 1));
+          const diskStream = fs.createReadStream(bufferedPath, { start, end });
+          diskStream.on('error', (err) => (!res.headersSent ? next(err) : res.end()));
+          diskStream.pipe(res);
+          return;
+        }
+
+        res.status(200);
+        res.setHeader('Content-Length', String(totalSize));
+        const diskStream = fs.createReadStream(bufferedPath);
+        diskStream.on('error', (err) => (!res.headersSent ? next(err) : res.end()));
+        diskStream.pipe(res);
+        return;
+      }
+    }
+
+    const provider = storageManager.getProviderByType(file.storageObject.providerType);
 
     if (rangeHeader && totalSize > 0) {
       const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);

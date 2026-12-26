@@ -13,9 +13,10 @@ import {
   MapPin,
   Camera,
   Calendar,
+  Share2,
 } from 'lucide-react';
 import { FileItem } from '@/types/api';
-import { getFileDownloadUrl, getFileStreamUrl } from '@/lib/api';
+import { apiRequest, getFileDownloadUrl, getFileStreamUrl } from '@/lib/api';
 import { formatBytes, formatDate } from '@/lib/utils';
 import { Button } from '@/components/ui/primitives';
 
@@ -25,12 +26,14 @@ export function PhotoLightbox({
   onChangeIndex,
   onClose,
   onToggleFavorite,
+  onShare,
 }: {
   items: FileItem[];
   currentIndex: number | null;
   onChangeIndex: (idx: number) => void;
   onClose: () => void;
   onToggleFavorite: (file: FileItem) => void;
+  onShare?: (file: FileItem) => void;
 }) {
   const [zoom, setZoom] = useState(1);
   const [slideshow, setSlideshow] = useState(false);
@@ -40,7 +43,17 @@ export function PhotoLightbox({
 
   useEffect(() => {
     setZoom(1);
-  }, [currentIndex]);
+    if (currentIndex === null) return;
+    // Preload adjacent photos in browser & warm server media buffer for instant switching
+    const adjacent = [items[currentIndex + 1], items[currentIndex - 1]].filter(Boolean);
+    for (const adj of adjacent) {
+      if (adj.category === 'photo') {
+        const img = new Image();
+        img.src = getFileStreamUrl(adj.id);
+        apiRequest(`/files/${adj.id}/prefetch`, { method: 'POST' }).catch(() => undefined);
+      }
+    }
+  }, [currentIndex, items]);
 
   useEffect(() => {
     if (currentIndex === null) return;
@@ -124,6 +137,17 @@ export function PhotoLightbox({
                 className={`h-4 w-4 ${file.isFavorite ? 'fill-amber-400 text-amber-400' : ''}`}
               />
             </Button>
+            {onShare && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="text-white hover:bg-white/15"
+                onClick={() => onShare(file)}
+                title="Compartir"
+              >
+                <Share2 className="h-4 w-4" />
+              </Button>
+            )}
             <Button
               size="icon"
               variant="ghost"
@@ -150,8 +174,13 @@ export function PhotoLightbox({
           </div>
         </div>
 
-        {/* Media canvas */}
-        <div className="relative flex flex-1 items-center justify-center overflow-hidden p-4">
+        {/* Media canvas — clicking the dark background closes Lightbox */}
+        <div
+          className="relative flex flex-1 items-center justify-center overflow-hidden p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
           {currentIndex > 0 && (
             <button
               type="button"

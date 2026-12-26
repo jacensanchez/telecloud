@@ -59,6 +59,7 @@ import { SmartThumbnail } from '@/components/files/SmartThumbnail';
 import { FileDetailsDrawer } from '@/components/files/FileDetailsDrawer';
 import { PreviewModal } from '@/components/files/PreviewModal';
 import { ShareModal, ShareTarget } from '@/components/files/ShareModal';
+import { ContextMenu, ContextMenuItem } from '@/components/ui/ContextMenu';
 
 export type DriveMode = 'drive' | 'documents' | 'audio' | 'recent' | 'favorites' | 'trash' | 'tag';
 
@@ -119,6 +120,11 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
   const [confirmPermanent, setConfirmPermanent] = useState<{ fileIds: string[]; title: string; message: string } | null>(null);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  const [contextMenu, setContextMenu] = useState<
+    | { x: number; y: number; type: 'file'; file: FileItem }
+    | { x: number; y: number; type: 'folder'; folder: FolderItem }
+    | null
+  >(null);
 
   const { data: albumsListData } = useQuery({
     queryKey: ['albums'],
@@ -674,6 +680,24 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
             <div className="flex flex-wrap items-center gap-2">
               {mode !== 'trash' ? (
                 <>
+                  {selectedIds.size === 1 && (() => {
+                    const selectedFile = files.find((f) => selectedIds.has(f.id));
+                    if (!selectedFile) return null;
+                    return (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          setShareTarget({
+                            resourceType: 'file',
+                            id: selectedFile.id,
+                            name: selectedFile.customName,
+                          })
+                        }
+                      >
+                        <Share2 className="h-3.5 w-3.5" /> Compartir
+                      </Button>
+                    );
+                  })()}
                   <Button
                     size="sm"
                     variant="outline"
@@ -762,6 +786,10 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
                 return (
                 <Card
                   key={folder.id}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setContextMenu({ x: e.clientX, y: e.clientY, type: 'folder', folder });
+                  }}
                   onDragOver={(e) => {
                     if (mode !== 'trash' && e.dataTransfer.types.includes('application/x-telecloud-files')) {
                       e.preventDefault();
@@ -898,6 +926,10 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
                     key={file.id}
                     draggable={mode !== 'trash'}
                     onDragStart={(e) => handleFileDragStart(e, file.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setContextMenu({ x: e.clientX, y: e.clientY, type: 'file', file });
+                    }}
                     className={cn(
                       'group relative flex flex-col overflow-hidden transition-all hover:shadow-md',
                       mode !== 'trash' && 'cursor-grab active:cursor-grabbing',
@@ -1195,6 +1227,10 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
                           key={file.id}
                           draggable={mode !== 'trash'}
                           onDragStart={(e) => handleFileDragStart(e, file.id)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setContextMenu({ x: e.clientX, y: e.clientY, type: 'file', file });
+                          }}
                           className={cn(
                             'transition-colors hover:bg-muted/40',
                             selected && 'bg-primary/5'
@@ -1330,8 +1366,220 @@ export function DrivePage({ mode = 'drive' }: { mode?: DriveMode }) {
       {/* Share Modal */}
       <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
+      {/* Right-click Context Menu (Google Drive style) */}
+      <ContextMenu
+        position={contextMenu ? { x: contextMenu.x, y: contextMenu.y } : null}
+        onClose={() => setContextMenu(null)}
+        items={
+          contextMenu?.type === 'folder'
+            ? (mode === 'trash'
+                ? [
+                    {
+                      label: 'Restaurar carpeta',
+                      icon: <RotateCcw className="h-3.5 w-3.5" />,
+                      onClick: async () => {
+                        await apiRequest(`/folders/${contextMenu.folder.id}/restore`, { method: 'POST' });
+                        invalidateAll();
+                      },
+                    },
+                  ]
+                : [
+                    {
+                      label: 'Abrir carpeta',
+                      icon: <Folder className="h-3.5 w-3.5" />,
+                      onClick: () => navigate(`/drive/${contextMenu.folder.id}`),
+                    },
+                    {
+                      label: 'Compartir carpeta',
+                      icon: <Share2 className="h-3.5 w-3.5" />,
+                      variant: 'primary',
+                      onClick: () =>
+                        setShareTarget({
+                          resourceType: 'folder',
+                          id: contextMenu.folder.id,
+                          name: contextMenu.folder.name,
+                        }),
+                    },
+                    ...((contextMenu.folder.fileCount ?? 0) > 0
+                      ? [
+                          {
+                            label: 'Descargar carpeta en ZIP',
+                            icon: <FileArchive className="h-3.5 w-3.5" />,
+                            onClick: () => {
+                              const a = document.createElement('a');
+                              a.href = getFolderZipUrl(contextMenu.folder.id);
+                              a.download = `${contextMenu.folder.name}.zip`;
+                              a.click();
+                            },
+                          } as ContextMenuItem,
+                        ]
+                      : []),
+                    {
+                      label: 'Renombrar carpeta',
+                      icon: <Pencil className="h-3.5 w-3.5" />,
+                      dividerBefore: true,
+                      onClick: () =>
+                        setRenameTarget({
+                          type: 'folder',
+                          id: contextMenu.folder.id,
+                          name: contextMenu.folder.name,
+                        }),
+                    },
+                    {
+                      label: 'Enviar a papelera',
+                      icon: <Trash2 className="h-3.5 w-3.5" />,
+                      variant: 'destructive',
+                      dividerBefore: true,
+                      onClick: async () => {
+                        await apiRequest(`/folders/${contextMenu.folder.id}`, { method: 'DELETE' });
+                        invalidateAll();
+                      },
+                    },
+                  ])
+            : contextMenu?.type === 'file'
+            ? [
+                ...(contextMenu.file.category === 'audio'
+                  ? [
+                      {
+                        label: 'Reproducir en barra',
+                        icon: <Play className="h-3.5 w-3.5" />,
+                        variant: 'primary' as const,
+                        onClick: () => handleOpenFile(contextMenu.file),
+                      },
+                      {
+                        label: 'Añadir a cola de audio',
+                        icon: <ListPlus className="h-3.5 w-3.5" />,
+                        onClick: () => addToQueue(contextMenu.file),
+                      },
+                    ]
+                  : []),
+                {
+                  label: 'Vista previa',
+                  icon: <Eye className="h-3.5 w-3.5" />,
+                  onClick: () => setPreviewFile(contextMenu.file),
+                },
+                ...(mode !== 'trash'
+                  ? [
+                      {
+                        label: 'Compartir enlace',
+                        icon: <Share2 className="h-3.5 w-3.5" />,
+                        variant: 'primary' as const,
+                        onClick: () =>
+                          setShareTarget({
+                            resourceType: 'file',
+                            id: contextMenu.file.id,
+                            name: contextMenu.file.customName,
+                          }),
+                      },
+                    ]
+                  : []),
+                {
+                  label: 'Descargar',
+                  icon: <Download className="h-3.5 w-3.5" />,
+                  onClick: () => {
+                    const a = document.createElement('a');
+                    a.href = getFileDownloadUrl(contextMenu.file.id);
+                    a.download = contextMenu.file.customName;
+                    a.click();
+                  },
+                },
+                ...(mode !== 'trash'
+                  ? [
+                      {
+                        label: contextMenu.file.isFavorite ? 'Quitar de favoritos' : 'Marcar como favorito',
+                        icon: <Star className="h-3.5 w-3.5" />,
+                        dividerBefore: true,
+                        onClick: () => void handleToggleFavorite(contextMenu.file),
+                      },
+                      {
+                        label: 'Etiquetar y clasificar',
+                        icon: <FolderKanban className="h-3.5 w-3.5" />,
+                        onClick: () =>
+                          setClassifyTarget({
+                            fileIds: [contextMenu.file.id],
+                            category: contextMenu.file.category,
+                            tagName: '',
+                            tagColor: '#0284c7',
+                          }),
+                      },
+                      {
+                        label: 'Añadir a álbum',
+                        icon: <Images className="h-3.5 w-3.5" />,
+                        onClick: () =>
+                          setAlbumTarget({
+                            fileIds: [contextMenu.file.id],
+                            albumId: '',
+                            newAlbumName: '',
+                          }),
+                      },
+                      {
+                        label: 'Renombrar',
+                        icon: <Pencil className="h-3.5 w-3.5" />,
+                        dividerBefore: true,
+                        onClick: () =>
+                          setRenameTarget({
+                            type: 'file',
+                            id: contextMenu.file.id,
+                            name: contextMenu.file.customName,
+                          }),
+                      },
+                      {
+                        label: 'Mover a carpeta',
+                        icon: <FolderInput className="h-3.5 w-3.5" />,
+                        onClick: () =>
+                          setMoveTarget({
+                            fileIds: [contextMenu.file.id],
+                            folderId: contextMenu.file.folderId,
+                          }),
+                      },
+                      {
+                        label: 'Hacer copia lógica',
+                        icon: <Copy className="h-3.5 w-3.5" />,
+                        onClick: () => void handleCopyFile(contextMenu.file),
+                      },
+                      {
+                        label: 'Propiedades',
+                        icon: <Info className="h-3.5 w-3.5" />,
+                        onClick: () => setDetailsFile(contextMenu.file),
+                      },
+                      {
+                        label: 'Enviar a papelera',
+                        icon: <Trash2 className="h-3.5 w-3.5" />,
+                        variant: 'destructive' as const,
+                        dividerBefore: true,
+                        onClick: () => void handleTrashFile(contextMenu.file.id),
+                      },
+                    ]
+                  : [
+                      {
+                        label: 'Restaurar archivo',
+                        icon: <RotateCcw className="h-3.5 w-3.5" />,
+                        dividerBefore: true,
+                        onClick: () => void handleRestoreFile(contextMenu.file.id),
+                      },
+                      {
+                        label: 'Eliminar definitivamente',
+                        icon: <Trash2 className="h-3.5 w-3.5" />,
+                        variant: 'destructive' as const,
+                        onClick: () =>
+                          setConfirmPermanent({
+                            fileIds: [contextMenu.file.id],
+                            title: 'Eliminar archivo definitivamente',
+                            message: `¿Confirmas eliminar "${contextMenu.file.customName}" de forma permanente?`,
+                          }),
+                      },
+                    ]),
+              ]
+            : []
+        }
+      />
+
       {/* Preview Modal */}
-      <PreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+      <PreviewModal
+        file={previewFile}
+        onClose={() => setPreviewFile(null)}
+        onShare={(f) => setShareTarget({ resourceType: 'file', id: f.id, name: f.customName })}
+      />
 
       {/* New Folder Modal */}
       <Modal open={newFolderOpen} onClose={() => setNewFolderOpen(false)} title="Nueva carpeta virtual">

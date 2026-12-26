@@ -5,6 +5,7 @@ import { prisma } from '../config/prisma';
 import { requireAuth, requireCsrf } from '../middleware/auth';
 import { serializeFile } from '../services/fileService';
 import { clearTempCache, getCacheStats } from '../services/mediaService';
+import { clearMediaBufferCache } from '../services/streamCacheService';
 import { exportUserCatalog, restoreUserOrganization, runChannelSync } from '../services/syncService';
 
 const router = Router();
@@ -292,8 +293,9 @@ router.patch('/settings', async (req: Request, res: Response, next: NextFunction
 router.delete('/settings/cache', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const cleared = clearTempCache();
+    const clearedMedia = clearMediaBufferCache();
     const cache = getCacheStats();
-    res.json({ ok: true, ...cleared, cache });
+    res.json({ ok: true, deletedFiles: cleared.deletedFiles + clearedMedia, cache });
   } catch (err) {
     next(err);
   }
